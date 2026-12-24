@@ -23,8 +23,10 @@ try {
   assert.equal(await page.locator(".track-card").first().getAttribute("data-track"), "neon-district", "the new circuit leads");
   await page.locator('.track-card[data-track="apex-gp"]').click();
   assert.equal(await page.locator(".car-card.selected").count(), 1);
+  await page.locator("#garage-button").click();
   await page.locator('.car-card[data-car="hornet-v8"]').click();
   assert.equal(await page.locator('.car-card[data-car="hornet-v8"]').getAttribute("aria-checked"), "true");
+  await page.locator("#garage-back").click();
   await page.screenshot({ path: "artifacts/start-desktop.png" });
   await page.locator("#start-button").click();
   await page.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
@@ -309,7 +311,7 @@ try {
   menuPage.on("console", message => { if (message.type() === "error") errors.push("menu: " + message.text()); });
   // Picture and view chosen on the start screen have to reach the race. This one runs in the city.
   await menuPage.goto(BASE);
-  await menuPage.locator('[data-group="quality"] [data-value="low"]').click();
+  await menuPage.locator('#start-screen [data-group="quality"] [data-value="low"]').click();
   await menuPage.locator('#start-screen [data-group="view"] [data-value="driver"]').click();
   await menuPage.locator("#start-button").click();
   await menuPage.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });

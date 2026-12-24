@@ -25,6 +25,8 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 ```
 
 - 결과의 `gpu`를 꼭 본다. `SwiftShader`나 `Basic Render`면 소프트웨어 렌더링이라 프레임 수치로 쓸 수 없다.
+- `--hold boost`, `--hold drift`, `--hold wall`은 그 동작을 일부러 되풀이한다. 불꽃, 물보라, 충돌을 찍을 때 쓴다.
+- 찍는 동안 `src/`를 고치면 페이지가 새로 열려 실패한다.
 - 한 번에 하나만 돌린다. GPU를 나눠 쓰면 숫자가 틀어진다.
 - `--view chase,driver`처럼 여러 시점을 주면 한 레이스 안에서 차례로 찍고 잰다.
 - `artifacts/`는 git에서 빠져 있다. 남길 화면은 `docs/screens/`에 둔다.
@@ -33,13 +35,15 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 
 | 위치 | 내용 |
 | --- | --- |
-| `src/core/` | `Game.ts`(조립과 루프), `Quality.ts`(화질 단계), `PostProcessing.ts`(블룸, 속도 번짐, 색보정), 입력 |
+| `src/core/` | `Game.ts`(조립과 루프), `Quality.ts`(화질 단계), `Settings.ts`(화면 흔들림), `Garage.ts`(고른 차와 색), `PostProcessing.ts`(블룸, 속도 번짐, 색보정), 입력 |
 | `src/city/` | 비 오는 도심. `NeonCity.ts`(건물, 간판, 가로등 배치), `WetRoad.ts`(젖은 도로와 반사), `Rain.ts`, `CityTextures.ts`(코드로 그린 창문, 가게, 간판) |
 | `src/track/` | 코스 정의(`TrackCatalog.ts`), 중심선, 충돌벽, 낮 서킷의 풍경 |
-| `src/vehicle/` | 물리, 변속기, 드리프트, 파손, 차 목록(`CarCatalog.ts`), 모델 불러오기와 재질(`CarMesh.ts`) |
+| `src/vehicle/` | 물리, 변속기, 드리프트, 파손, 차 목록(`CarCatalog.ts`), 차별 성능(`CarSpecs.ts`), 움직이는 계기판(`Instruments.ts`), 모델 불러오기와 재질(`CarMesh.ts`) |
 | `src/camera/` | 시점 네 가지(`Views.ts`)와 카메라 움직임(`ChaseCamera.ts`) |
 | `src/race/`, `src/ai/` | 순위와 랩, 상대 차 |
-| `src/ui/`, `src/style.css`, `index.html` | HUD와 메뉴 |
+| `src/audio/Sound.ts` | 엔진, 비, 타이어, 부스터 소리. 전부 코드로 만든다 |
+| `src/vfx/` | 부스터 불꽃, 불똥과 물방울(`Streaks.ts`), 물보라, 바퀴 자국 |
+| `src/ui/`, `src/style.css`, `index.html` | HUD, 메뉴, 차고(`GarageScreen.ts`는 화면, `GarageStage.ts`는 3D) |
 | `tools/blender/` | 자동차 모델링 스크립트. `art/cars/`는 그 결과 .blend |
 | `public/models/` | 게임이 읽는 GLB와 출처(`CREDITS.md`) |
 
@@ -68,6 +72,8 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
    blender -b --factory-startup -P tools/blender/build_car.py -- <이름> --preview artifacts/<이름>
    ```
 4. `CarMesh.ts`의 `MODEL_FILES`와 `CarStyle`에 이름을, `CarCatalog.ts`의 `CARS`에 차를, `main.ts`의 `drawCarThumb`에 옆모습을 더한다.
+   성능은 `spec: { speed, accel, grip, boost }`로 적는다. 각각 1~10, 합은 24. 차고와 상대 차가 이 값을 읽는다.
+   계기판을 원하면 `cockpit`에 `glass` 면을 하나만 둔다(약 0.33 x 0.10). 그 자리에 속도와 회전수가 뜬다.
 5. `npm test`. 바퀴 반지름, 떨어지는 앞뒤 조각, 제동등, 운전석 시야를 검사한다.
 
 재질은 이름으로 정한다: `paint accent carbon rubber metal chrome glass lamp light neon`. 색은 게임이 `CarCatalog.ts`의 도색으로 칠한다.
@@ -77,6 +83,8 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 ## 지킬 것
 
 - 공개 저장소다. 실제 차 브랜드의 이름, 로고, 다른 게임의 자산을 넣지 않는다. 외부 자산은 라이선스를 확인하고 `public/models/CREDITS.md`에 적는다.
+- 저장된 차 id나 색이 없어졌을 수 있다. 읽을 때 `Garage.ts`를 거친다.
+- 카메라를 흔드는 효과는 `ChaseCamera`의 `lively`를 곱한다. 0이면 움직임을 줄인 상태다.
 - 커밋 이메일은 GitHub noreply 주소를 쓴다.
 - 도로에 누워 있는 것(스키드 마크, 그림자)은 `REFLECTED` 레이어에 넣지 않는다. 넣으면 물웅덩이에 뒤집혀 비친다.
 - 거리에서 읽는 글자는 읽는 사람 기준 오른쪽으로 흘러야 한다. `NeonCity.ts`의 `reading`을 쓴다. 게임 좌표에서 `frame.right`는 화면 왼쪽이다.

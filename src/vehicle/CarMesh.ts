@@ -179,6 +179,7 @@ export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarS
       // A tail light gets a material of its own: braking lights them one car at a time.
       const mesh = new THREE.Mesh(geometry, kind === "lamp" ? lampMaterial() : mat[kind as keyof Palette]);
       mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.userData.kind = kind;
       if (kind === "lamp") brakeLights.push(mesh);
       group.add(mesh);
     }
@@ -208,8 +209,13 @@ export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarS
   if (model.cockpit.length > 0) {
     // Gauges and trim lines get lamps of their own that stay dim: turned up with the headlights
     // they would outshine the road.
-    const trim = { ...palette, light: palette.light.clone(), neon: palette.neon.clone() };
+    // The dash and wheel are satin rather than dead matte: up close, the street's lights running
+    // over them are all that gives them a shape.
+    const trim = { ...palette, light: palette.light.clone(), neon: palette.neon.clone(), carbon: palette.carbon.clone(), rubber: palette.rubber.clone(), metal: palette.metal.clone() };
     trim.light.emissiveIntensity = 0.35; trim.neon.emissiveIntensity = 0.45;
+    trim.carbon.setValues({ color: "#1f2430", roughness: 0.5, metalness: 0.25, envMapIntensity: 1.0 });
+    trim.rubber.setValues({ color: "#3a4152", roughness: 0.42, metalness: 0.2, envMapIntensity: 1.9 });
+    trim.metal.setValues({ roughness: 0.34, envMapIntensity: 1.5 });
     cockpit = assemble(new THREE.Group(), model.cockpit, trim);
     cockpit.name = "cockpit"; cockpit.visible = false;
     if (model.steeringMount) {

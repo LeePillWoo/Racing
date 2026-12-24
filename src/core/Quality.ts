@@ -23,6 +23,8 @@ export interface Quality {
   streakTaps: number;
   ripples: boolean;
   raindrops: number;
+  /** Share of the water a wheel throws up that is actually drawn. */
+  spray: number;
   /** Real-time sun shadows on the daylight circuits. The city has none to cast. */
   shadows: boolean;
   /** Opponents use the full car model rather than the light one. */
@@ -32,15 +34,15 @@ export interface Quality {
 export const QUALITIES: Record<QualityId, Quality> = {
   low: {
     id: "low", label: "낮음", renderScale: 0.6, post: false, samples: 0, bloomScale: 0, reflectionScale: 0.4,
-    reflectCars: false, streakTaps: 2, ripples: false, raindrops: 700, shadows: false, detailedRivals: false,
+    reflectCars: false, streakTaps: 2, ripples: false, raindrops: 700, spray: 0.4, shadows: false, detailedRivals: false,
   },
   medium: {
     id: "medium", label: "보통", renderScale: 0.7, post: true, samples: 0, bloomScale: 0.25, reflectionScale: 0.45,
-    reflectCars: true, streakTaps: 3, ripples: false, raindrops: 1600, shadows: true, detailedRivals: false,
+    reflectCars: true, streakTaps: 3, ripples: false, raindrops: 1600, spray: 0.7, shadows: true, detailedRivals: false,
   },
   high: {
     id: "high", label: "높음", renderScale: 1, post: true, samples: 4, bloomScale: 0.5, reflectionScale: 0.5,
-    reflectCars: true, streakTaps: 5, ripples: true, raindrops: 3600, shadows: true, detailedRivals: true,
+    reflectCars: true, streakTaps: 5, ripples: true, raindrops: 3600, spray: 1, shadows: true, detailedRivals: true,
   },
 };
 

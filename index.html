@@ -26,7 +26,7 @@
           <div class="pick-label">코스</div>
           <div class="track-select" id="track-select" role="radiogroup" aria-label="코스 선택"></div>
           <div class="pick-label">차량</div>
-          <div class="car-select" id="car-select" role="radiogroup" aria-label="차량 선택"></div>
+          <div class="my-car"><canvas class="car-thumb" id="my-car-thumb"></canvas><div class="my-car-text"><span class="car-name" id="my-car-name"></span><span class="car-sub" id="my-car-blurb"></span></div><button class="small-button" id="garage-button" type="button">차고 열기</button></div>
           <div class="setup-row">
             <div><div class="pick-label" id="quality-label">화질</div><div class="segmented" data-group="quality" role="radiogroup" aria-labelledby="quality-label"></div></div>
             <div><div class="pick-label" id="view-label">시점</div><div class="segmented" data-group="view" role="radiogroup" aria-labelledby="view-label"></div></div>
@@ -36,6 +36,22 @@
           <a class="credits-link" href="./models/CREDITS.md" target="_blank" rel="noopener">3D 모델 출처</a>
         </div>
       </div>
+      <div id="garage-screen" class="hidden">
+        <div id="garage-canvas"></div>
+        <div class="garage-top"><button class="small-button" id="garage-back" type="button">돌아가기</button><h2>차고</h2><span class="garage-hint">차를 끌면 돌아갑니다</span></div>
+        <div id="garage-view" tabindex="0" role="img" aria-label="고른 차. 끌거나 방향키로 돌려 봅니다"><p id="garage-status" role="status">차를 들여놓는 중</p></div>
+        <div class="car-select" id="car-select" role="radiogroup" aria-label="차량 선택"></div>
+        <div class="garage-panel">
+          <h3 id="garage-car-name"></h3>
+          <p class="garage-blurb" id="garage-car-blurb"></p>
+          <div id="car-specs"></div>
+          <p class="compare-note" id="compare-note"></p>
+          <div class="pick-label">색 <span id="paint-name"></span></div>
+          <div class="paint-select" id="paint-select" role="radiogroup" aria-label="색 선택"></div>
+          <div class="garage-settings"><div><div class="pick-label" id="garage-view-label">시점</div><div class="segmented" data-group="view" role="radiogroup" aria-labelledby="garage-view-label"></div></div><div><div class="pick-label" id="garage-quality-label">화질</div><div class="segmented" data-group="quality" role="radiogroup" aria-labelledby="garage-quality-label"></div></div><div><div class="pick-label" id="garage-motion-label">화면 흔들림</div><div class="segmented" data-group="motion" role="radiogroup" aria-labelledby="garage-motion-label"></div></div><div><div class="pick-label" id="garage-volume-label">소리</div><div class="segmented" data-group="volume" role="radiogroup" aria-labelledby="garage-volume-label"></div></div></div>
+          <button id="garage-start" type="button">출발선으로</button>
+        </div>
+      </div>
       <div id="countdown" class="hidden" aria-live="polite"></div>
       <div class="race-actions">
         <button id="view-button" aria-label="시점 바꾸기" title="시점 바꾸기 (C)"><svg viewBox="0 0 16 12" aria-hidden="true"><path d="M1.5 2h2.3l1-1.6h4.4l1 1.6h2.3A1.5 1.5 0 0 1 14 3.5v6A1.5 1.5 0 0 1 12.500 11h-11A1.500 1.500 0 0 1 0 9.500v-6A1.500 1.500 0 0 1 1.500 2zM7 3.700a2.800 2.800 0 1 0 0 5.600 2.800 2.800 0 0 0 0-5.600z"/></svg><span class="btn-label" id="view-name"></span></button>
@@ -43,7 +59,7 @@
         <button id="pause-button" aria-label="일시정지"><svg viewBox="0 0 12 14" aria-hidden="true"><rect x="1" y="1" width="3.4" height="12" rx="1"/><rect x="7.6" y="1" width="3.4" height="12" rx="1"/></svg><span class="btn-label">일시정지</span></button>
       </div>
       <div id="pause-screen" class="hidden">
-        <div class="finish-card"><h2>일시정지</h2><div class="pause-view"><div class="pick-label" id="pause-view-label">시점</div><div class="segmented" data-group="view" role="radiogroup" aria-labelledby="pause-view-label"></div></div><div class="pause-actions"><button id="resume-button">레이스 계속</button><button id="menu-button">메인 화면으로</button></div></div>
+        <div class="finish-card"><h2>일시정지</h2><div class="pause-view"><div class="pick-label" id="pause-view-label">시점</div><div class="segmented" data-group="view" role="radiogroup" aria-labelledby="pause-view-label"></div><div class="pick-label" id="pause-motion-label">화면 흔들림</div><div class="segmented" data-group="motion" role="radiogroup" aria-labelledby="pause-motion-label"></div><div class="pick-label" id="pause-volume-label">소리</div><div class="segmented" data-group="volume" role="radiogroup" aria-labelledby="pause-volume-label"></div></div><div class="pause-actions"><button id="resume-button">레이스 계속</button><button id="menu-button">메인 화면으로</button></div></div>
       </div>
       <div class="touch-controls" aria-label="터치 주행 조작">
         <div class="steer-pad" data-steer-pad role="slider" aria-label="조향 패드" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">

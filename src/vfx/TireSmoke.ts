@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 const VERTEX_SHADER = `
+  uniform float scale;
   attribute float size;
   attribute float alpha;
   varying float vAlpha;
@@ -8,7 +9,7 @@ const VERTEX_SHADER = `
     vAlpha = alpha;
     vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
     // Perspective size falloff, so puffs shrink with distance like the rest of the scene.
-    gl_PointSize = size * (210.0 / -viewPosition.z);
+    gl_PointSize = size * scale / -viewPosition.z;
     gl_Position = projectionMatrix * viewPosition;
   }
 `;
@@ -64,6 +65,7 @@ export class TireSmoke {
     const material = new THREE.ShaderMaterial({
       uniforms: {
         map: { value: texture },
+        scale: { value: 210 },
         tint: { value: new THREE.Color("#d8d2c6") },
       },
       vertexShader: VERTEX_SHADER,
@@ -80,6 +82,21 @@ export class TireSmoke {
   /** Puff colour: pale by day, spray lit by the street at night. */
   setTint(color: THREE.ColorRepresentation): void {
     (this.points.material as THREE.ShaderMaterial).uniforms.tint.value.set(color);
+  }
+
+  /** Puffs are sized in screen pixels, so they need the height of the picture they are drawn into. */
+  setViewHeight(pixels: number): void {
+    (this.points.material as THREE.ShaderMaterial).uniforms.scale.value = pixels * 0.195;
+  }
+
+  /** Water thrown up by a wheel: a small, quick puff that goes the way it was flung. */
+  spawnSpray(at: THREE.Vector3, velocity: THREE.Vector3, alpha: number, size: number): void {
+    const i = this.next;
+    this.spawn(at.x, at.y, at.z, 0);
+    velocity.toArray(this.velocities, i * 3);
+    this.sizes[i] = size;
+    this.alphas[i] = this.baseAlpha[i] = alpha;
+    this.maxLife[i] = this.life[i] = 0.32 + size * 0.35;
   }
 
   /** @param strength 0..1, scaling how big and long-lived the puff is. */

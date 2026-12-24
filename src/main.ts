@@ -2,10 +2,13 @@ import "./style.css";
 import { Game } from "./core/Game";
 import { FEATURED_TRACK, TRACKS, TrackDef } from "./track/TrackCatalog";
 import { TrackPath } from "./track/TrackPath";
-import { CARS, CarModel, FEATURED_CAR } from "./vehicle/CarCatalog";
+import type { CarModel } from "./vehicle/CarCatalog";
 import type { CarStyle } from "./vehicle/CarMesh";
 import { QUALITIES, QualityId, loadQuality, saveQuality } from "./core/Quality";
 import { VIEWS, ViewId, loadView, saveView } from "./camera/Views";
+import { MOTIONS, Motion, loadMotion, saveMotion } from "./core/Settings";
+import { VOLUMES, Volume, loadVolume, saveVolume } from "./audio/Sound";
+import { GarageScreen } from "./ui/GarageScreen";
 
 /** Draws a circuit's outline into a card-sized canvas, so the picker shows the actual layout. */
 function drawThumb(canvas: HTMLCanvasElement, path: TrackPath): void {
@@ -121,13 +124,10 @@ async function bootstrap(): Promise<void> {
   const raceSpecs = document.getElementById("race-specs")!;
   const blurb = document.getElementById("track-blurb")!;
   const brandTrack = document.getElementById("brand-track")!;
-  const carSelect = document.getElementById("car-select")!;
 
   let selected: TrackDef = FEATURED_TRACK;
-  let selectedCar: CarModel = FEATURED_CAR;
   let game: Game | undefined;
   const cards = new Map<string, HTMLButtonElement>();
-  const carCards = new Map<string, HTMLButtonElement>();
 
   function select(track: TrackDef, lengthKm: string): void {
     selected = track;
@@ -142,15 +142,6 @@ async function bootstrap(): Promise<void> {
       `<div><b>${track.grid ?? 12}</b><span>대 출전</span></div>` +
       `<div><b>${track.laps}</b><span>바퀴</span></div>` +
       `<div><b>${lengthKm}</b><span>km 한 바퀴</span></div>`;
-  }
-
-  function selectCar(model: CarModel): void {
-    selectedCar = model;
-    carCards.forEach((card, id) => {
-      const on = id === model.id;
-      card.classList.toggle("selected", on);
-      card.setAttribute("aria-checked", String(on));
-    });
   }
 
   /** A row of exclusive choices. Every group with the same name stays in step with the others. */
@@ -170,35 +161,21 @@ async function bootstrap(): Promise<void> {
     return mark;
   }
   segmented<QualityId>("quality", Object.values(QUALITIES), loadQuality().id, saveQuality);
+  segmented<Motion>("motion", MOTIONS, loadMotion(), id => { saveMotion(id); game?.setMotion(id); });
+  segmented<Volume>("volume", VOLUMES, loadVolume(), id => { saveVolume(id); game?.setVolume(id); });
   const markView = segmented<ViewId>("view", VIEWS, loadView(), id => { if (game) game.chooseView(id); else saveView(id); });
   const viewName = document.getElementById("view-name")!;
   const showView = (id: ViewId): void => { markView(id); viewName.textContent = VIEWS.find(view => view.id === id)!.label; };
   showView(loadView());
   window.addEventListener("viewchange", event => showView((event as CustomEvent<ViewId>).detail));
 
-  // Newest first: the featured car and circuit lead their rows.
-  for (const model of [FEATURED_CAR, ...CARS.filter(car => car !== FEATURED_CAR)]) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "car-card";
-    card.dataset.car = model.id;
-    card.setAttribute("role", "radio");
-    const thumb = document.createElement("canvas");
-    thumb.className = "car-thumb";
-    drawCarThumb(thumb, model);
-    const name = document.createElement("span");
-    name.className = "car-name";
-    name.textContent = model.name;
-    const sub = document.createElement("span");
-    sub.className = "car-sub";
-    sub.textContent = model.blurb;
-    card.append(thumb, name, sub);
-    card.addEventListener("click", () => selectCar(model));
-    carCards.set(model.id, card);
-    carSelect.append(card);
-  }
-  selectCar(selectedCar);
+  const garage = new GarageScreen(drawCarThumb, car => {
+    drawCarThumb(document.getElementById("my-car-thumb") as HTMLCanvasElement, car);
+    document.getElementById("my-car-name")!.textContent = car.name;
+    document.getElementById("my-car-blurb")!.textContent = car.blurb;
+  });
 
+  // Newest first: the featured circuit leads the row.
   const lengths = new Map<string, string>();
   for (const track of [FEATURED_TRACK, ...TRACKS.filter(entry => entry !== FEATURED_TRACK)]) {
     // A coarse sampling is plenty for a 132 px thumbnail and keeps the picker instant.
@@ -226,11 +203,13 @@ async function bootstrap(): Promise<void> {
   }
   select(selected, lengths.get(selected.id)!);
 
-  startButton.addEventListener("click", async () => {
+  async function race(): Promise<void> {
+    if (game) return;
+    garage.close();
     startButton.disabled = true;
     startScreen.classList.add("hidden");
     loadingScreen.classList.remove("hidden");
-    game = new Game(canvas, uiRoot, selected, selectedCar);
+    game = new Game(canvas, uiRoot, selected, garage.car);
     if (import.meta.env.DEV) Object.assign(window, { __racing: game });
     try {
       await game.load((fraction, label) => {
@@ -245,7 +224,9 @@ async function bootstrap(): Promise<void> {
     loadingScreen.classList.add("hidden");
     canvas.focus();
     game.start();
-  });
+  }
+  startButton.addEventListener("click", race);
+  document.getElementById("garage-start")!.addEventListener("click", race);
 }
 
 bootstrap().catch((err) => {

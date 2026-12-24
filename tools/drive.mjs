@@ -26,6 +26,8 @@ const { values: opt } = parseArgs({ options: {
   size: { type: "string", default: "1920x1080" },
   seconds: { type: "string", default: "0" }, warmup: { type: "string", default: "4" },
   shots: { type: "string", default: "" }, out: { type: "string", default: "artifacts/drive" },
+  // Stunts, comma separated: "boost" keeps it lit, "drift" throws the car sideways every few seconds, "wall" runs it into the barrier.
+  hold: { type: "string", default: "" },
   "no-hud": { type: "boolean", default: false },
   // Hold off until everything else on the machine uses less than this share of the processor.
   "quiet-below": { type: "string", default: "101" },
@@ -46,7 +48,11 @@ try {
   await page.goto(opt.url);
   await page.locator(".track-card").first().waitFor({ timeout: 60000 });
   if (opt.track) await page.locator(`[data-track="${opt.track}"]`).click();
-  if (opt.car) await page.locator(`[data-car="${opt.car}"]`).click();
+  if (opt.car) {
+    await page.locator("#garage-button").click();
+    await page.locator(`[data-car="${opt.car}"]`).click();
+    await page.locator("#garage-back").click();
+  }
   await page.locator("#start-button").click();
   await page.waitForFunction(() => window.__racing?.countdown === 0, null, { timeout: 240000 })
     .catch(async error => {
@@ -54,20 +60,27 @@ try {
     });
   if (opt["no-hud"]) await page.addStyleTag({ content: "#app > :not(canvas){display:none!important}" });
 
-  const info = await page.evaluate(() => {
+  const info = await page.evaluate(hold => {
     const g = window.__racing, gl = g.renderer.getContext();
     // The same driver the opponents use, put behind the player's wheel.
     const Driver = g.aiEntries[0].controller.constructor;
     const driver = new Driver(g.path, g.racingLine, g.playerRacer, g.aiEntries[0].controller.personality,
       g.raceManager.racers, racer => g.raceManager.resetRacerToTrack(racer));
-    g.input.sample = () => driver.sample(1 / 60);
+    let step = 0;
+    g.input.sample = () => {
+      const input = driver.sample(1 / 60), t = (step += 1) && performance.now() / 1000, fast = g.playerVehicle.telemetry.speedKmh > 70;
+      if (hold.includes("boost")) { g.playerVehicle.drift.boostRemaining = 3; Object.assign(input, { boost: true, brake: 0, handbrake: false }); }
+      if (hold.includes("drift") && fast && t % 3.2 < 1.7) Object.assign(input, { handbrake: t % 3.2 < 0.55, steer: 1, throttle: 1, brake: 0 });
+      if (hold.includes("wall") && fast && t % 5 < 1.6) Object.assign(input, { steer: 1, throttle: 1, brake: 0 });
+      return input;
+    };
     const ext = gl.getExtension("WEBGL_debug_renderer_info");
     window.__frames = [];
     let last = 0;
     const tick = now => { if (last) window.__frames.push(now - last); last = now; requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
     return { gpu: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER), buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight] };
-  });
+  }, opt.hold);
   for (const view of views) {
     if (view) await page.evaluate(v => window.__racing.setView(v), view);
     let clock = 0;

@@ -41,7 +41,9 @@ export class SkidMarks {
 
   constructor(
     private readonly maxSegments = 900,
-    private readonly fadeSeconds = 14
+    private readonly fadeSeconds = 14,
+    /** Rubber by default; the city also lays the pale trail a tyre leaves through standing water. */
+    private readonly look = { shade: [0.07, 0.07, 0.08], thin: 0.28, thick: 0.78 }
   ) {
     this.positions = new Float32Array(maxSegments * 4 * 3);
     this.colors = new Float32Array(maxSegments * 4 * 4);
@@ -133,13 +135,11 @@ export class SkidMarks {
     this.positions[p + 6] = x1 - nx; this.positions[p + 7] = MARK_HEIGHT; this.positions[p + 8] = z1 - nz;
     this.positions[p + 9] = x1 + nx; this.positions[p + 10] = MARK_HEIGHT; this.positions[p + 11] = z1 + nz;
 
-    const alpha = 0.28 + strength * 0.5;
+    const { shade, thin, thick } = this.look, alpha = thin + strength * (thick - thin);
     this.baseAlpha[segment] = alpha;
     const c = segment * 16;
     for (let v = 0; v < 4; v++) {
-      this.colors[c + v * 4 + 0] = 0.07;
-      this.colors[c + v * 4 + 1] = 0.07;
-      this.colors[c + v * 4 + 2] = 0.08;
+      for (let i = 0; i < 3; i++) this.colors[c + v * 4 + i] = shade[i];
       this.colors[c + v * 4 + 3] = alpha;
     }
     this.geometry.attributes.position.needsUpdate = true;

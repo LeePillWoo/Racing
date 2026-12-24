@@ -30,6 +30,8 @@ const BLOOM_CEILING = 6;
 const FinishShader = {
   uniforms: {
     tDiffuse: { value: null }, saturation: { value: 1 }, contrast: { value: 1 }, vignette: { value: 0 }, rush: { value: 0 },
+    /** Screen position of the hot air over the exhaust, its radius and how hard it shimmers. */
+    heat: { value: new THREE.Vector4(0, 0, 0, 0) }, aspect: { value: 1 }, time: { value: 0 },
     shadows: { value: new THREE.Vector3(1, 1, 1) }, highlights: { value: new THREE.Vector3(1, 1, 1) },
   },
   vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
@@ -39,6 +41,9 @@ const FinishShader = {
     uniform float contrast;
     uniform float vignette;
     uniform float rush;
+    uniform vec4 heat;
+    uniform float aspect;
+    uniform float time;
     uniform vec3 shadows;
     uniform vec3 highlights;
     varying vec2 vUv;
@@ -47,7 +52,13 @@ const FinishShader = {
       // next corner are, stays sharp.
       vec2 out_ = vUv - vec2(0.5, 0.54);
       float amount = rush * 0.06 * smoothstep(0.16, 0.62, length(out_));
-      vec3 color = texture2D(tDiffuse, vUv).rgb;
+      vec2 at = vUv;
+      if (heat.w > 0.0) {
+        vec2 off = (vUv - heat.xy) * vec2(aspect, 1.0) / heat.z;
+        float near = max(0.0, 1.0 - dot(off, off));
+        at += near * near * heat.w * vec2(sin(vUv.y * 310.0 - time * 31.0 + sin(vUv.x * 190.0) * 1.7), sin(vUv.x * 240.0 + time * 23.0)) * 0.0013;
+      }
+      vec3 color = texture2D(tDiffuse, at).rgb;
       if (amount > 0.0015) {
         for (int i = 1; i < 6; i++) color += texture2D(tDiffuse, vUv - out_ * amount * float(i) / 5.0).rgb;
         color /= 6.0;
@@ -94,6 +105,7 @@ export class PostProcessing {
 
   setSize(width: number, height: number): void {
     this.composer?.setSize(width, height);
+    this.finish.uniforms.aspect.value = width / height;
     const scale = this.bloomScale * this.renderer.getPixelRatio();
     this.bloom?.setSize(width * scale, height * scale);
   }
@@ -104,6 +116,13 @@ export class PostProcessing {
     uniforms.vignette.value = grade.vignette;
     uniforms.shadows.value.fromArray(grade.shadows);
     uniforms.highlights.value.fromArray(grade.highlights);
+  }
+  /** Hot air over a point in the world. `strength` 0 turns it off. */
+  setHeat(at: THREE.Vector3, strength: number, elapsed: number): void {
+    const { heat, time } = this.finish.uniforms, range = at.distanceTo(this.camera.position);
+    const spot = at.clone().project(this.camera), ahead = spot.z < 1 && range > 1.5;
+    heat.value.set(spot.x * 0.5 + 0.5, spot.y * 0.5 + 0.5, 0.75 / Math.max(range, 1.5), ahead ? strength : 0);
+    time.value = elapsed % 60;
   }
   /** `blur` is how hard the edges streak, 0 for none; the camera decides. */
   render(blur: number): void {

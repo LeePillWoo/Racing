@@ -2,6 +2,7 @@ import * as THREE from "three";
 import RAPIER from "@dimforge/rapier3d-compat";
 import { DEFAULT_VEHICLE_CONFIG, VehicleConfig, tireLateralGripCurve } from "./VehicleConfig";
 import { ExhaustFlame } from "../vfx/ExhaustFlame";
+import { Instruments } from "./Instruments";
 import { Drivetrain } from "./Drivetrain";
 import { DriftSystem } from "./DriftSystem";
 import { findWallContact } from "./WallBounce";
@@ -65,9 +66,15 @@ export interface BrokenPart {
   object: THREE.Object3D;
 }
 
+/** A knock against something: where, which way it pushed the car, and how fast the two met. */
+export interface Hit { x: number; z: number; normalX: number; normalZ: number; speed: number }
+/** Velocity lost in one step, m/s, that only another car or a barrier can account for. */
+const CAR_HIT_SPEED = 1.6;
+
 export class Vehicle {
   readonly config: VehicleConfig;
-  private readonly exhaust = new ExhaustFlame();
+  private readonly exhaust: ExhaustFlame;
+  private readonly instruments?: Instruments;
   readonly body: RAPIER.RigidBody;
   readonly controller: RAPIER.DynamicRayCastVehicleController;
   readonly meshes: CarMeshSet;
@@ -89,6 +96,7 @@ export class Vehicle {
   private previousVelocityZ = 0;
   /** Impact speed of the most recent wall hit, consumed by the camera shake. */
   private pendingImpact = 0;
+  private pendingHit: Hit | null = null;
   private readonly wheelLocal: WheelLocal[];
   private readonly drivetrain: Drivetrain;
   private readonly drift: DriftSystem;
@@ -188,7 +196,8 @@ export class Vehicle {
     this.drift = new DriftSystem(config.drift);
 
     this.meshes = buildCarMesh(config, { body: color, accent: car.paint.accent }, car.style, lightModel);
-    this.exhaust.root.position.copy(this.meshes.exhaust);
+    this.exhaust = new ExhaustFlame(this.meshes.exhaust);
+    if (this.meshes.cockpit) this.instruments = Instruments.fit(this.meshes.cockpit, car.paint.accent);
     this.meshes.root.add(this.exhaust.root);
     scene.add(this.meshes.root);
   }
@@ -230,6 +239,7 @@ export class Vehicle {
       const side = Math.sign(forward.x * normalZ - forward.z * normalX) || 1;
       this.body.applyTorqueImpulse({ x: 0, y: side * kick * glancing, z: 0 }, true);
       this.pendingImpact = Math.max(this.pendingImpact, approachSpeed);
+      this.recordHit(normalX, normalZ, approachSpeed);
     }
 
     this.wallRecoveryTime = 0.7;
@@ -237,6 +247,32 @@ export class Vehicle {
     this.wallNormalZ = normalZ;
     this.touchingWall = true;
     this.body.addForce({ x: normalX * config.wallSeparationForce, y: 0, z: normalZ * config.wallSeparationForce }, true);
+  }
+
+  /** The corner of the chassis that lies furthest against the push is where the two touched. */
+  private touchPoint(normalX: number, normalZ: number): { x: number; z: number } {
+    const at = this.body.translation(), forward = this.forwardVector(), { x, z } = this.config.chassisHalfExtents;
+    const along = -(forward.x * normalX + forward.z * normalZ), across = -(forward.z * normalX - forward.x * normalZ);
+    // Flat against a wall both ends touch, so the point slides to the middle rather than picking one.
+    const ahead = clamp(along * 4, -1, 1) * z, aside = clamp(across * 4, -1, 1) * (x + 0.2);
+    return { x: at.x + forward.x * ahead + forward.z * aside, z: at.z + forward.z * ahead - forward.x * aside };
+  }
+
+  private recordHit(normalX: number, normalZ: number, speed: number): void {
+    if (this.pendingHit && this.pendingHit.speed >= speed) return;
+    this.pendingHit = { ...this.touchPoint(normalX, normalZ), normalX, normalZ, speed };
+  }
+
+  /** The hardest knock since the last call, from a barrier or another car. */
+  consumeHit(): Hit | null {
+    const hit = this.pendingHit;
+    this.pendingHit = null;
+    return hit;
+  }
+
+  /** Where the car is rubbing along a barrier right now, if it is. */
+  get scrape(): { x: number; z: number; normalX: number; normalZ: number } | null {
+    return this.touchingWall ? { ...this.touchPoint(this.wallNormalX, this.wallNormalZ), normalX: this.wallNormalX, normalZ: this.wallNormalZ } : null;
   }
 
   /** Impact speed of the last wall hit, in m/s; reading it clears the value. */
@@ -265,6 +301,8 @@ export class Vehicle {
     this.wallRecoveryTime = Math.max(0, this.wallRecoveryTime - dt);
     this.visualClock += dt;
     this.applyWallResponse();
+    const shove = Math.hypot(deltaVx, deltaVz);
+    if (!this.touchingWall && shove > CAR_HIT_SPEED) this.recordHit(deltaVx / shove, deltaVz / shove, shove);
     if (this.wallRecoveryTime > 0) {
       const angularVelocity = this.body.angvel();
       this.body.setAngvel({ x: angularVelocity.x, y: clamp(angularVelocity.y, -1.3, 1.3), z: angularVelocity.z }, true);
@@ -532,6 +570,18 @@ export class Vehicle {
     return this.detachedParts.splice(0, this.detachedParts.length);
   }
 
+  /** World position of the pipe and how hard the boost burns there, for the shimmer above it. */
+  exhaustHeat(target: THREE.Vector3): number {
+    this.exhaust.root.getWorldPosition(target);
+    return this.exhaust.root.visible ? this.exhaust.heat : 0;
+  }
+
+  /** Lateral speed of the slide, m/s, positive to the car's left. */
+  slide(): number {
+    const v = this.body.linvel(), f = this.forwardVector();
+    return v.x * f.z - v.z * f.x;
+  }
+
   /** Colour of the light this car throws on the road at night. */
   get glow(): THREE.ColorRepresentation { return this.car.paint.accent; }
 
@@ -611,6 +661,7 @@ export class Vehicle {
       const mat = bl.material as THREE.MeshStandardMaterial;
       mat.emissiveIntensity = this.brakeLightsOn ? this.brakeGlow : this.tailGlow;
     }
+    if (this.meshes.cockpit?.visible) this.instruments?.update(this.lastTelemetry);
     if (this.meshes.steering) this.meshes.steering.rotation.z = -this.currentSteerAngle * 2.6;
 
     // Break parts off after the chassis has been placed, so each one starts from the right spot.
@@ -676,6 +727,7 @@ export class Vehicle {
     this.wallNormalX = 0;
     this.wallNormalZ = 0;
     this.pendingImpact = 0;
+    this.pendingHit = null;
     this.previousVelocityX = 0;
     this.previousVelocityZ = 0;
     this.drivetrain.reset();
