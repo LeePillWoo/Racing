@@ -2,8 +2,25 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { VehicleConfig } from "./VehicleConfig";
 
-/** Which shell goes over the shared chassis. Every style drives identically; only the shape changes. */
-export type CarStyle = "formula" | "gt" | "hyper" | "muscle";
+/** The shells that go over the shared chassis, one model file each. */
+export const CAR_STYLES = ["nalgae", "thorne", "kkoma", "naru", "cassian", "harbor", "dolmen", "facet", "noctis"] as const;
+export type CarStyle = typeof CAR_STYLES[number];
+
+/** A shell's model file, relative to the site root. Built by tools/blender/build_car.py. */
+export const modelFile = (style: CarStyle): string => `models/cars/${style}.glb`;
+
+/**
+ * How much of the physics' steering angle the front wheels show. Full lock is 33 degrees there, which swings
+ * the tyres far out of their arches; drawn at 20 they stay with the bodywork. Handling is not affected.
+ */
+export const VISIBLE_STEER = 0.6;
+
+/** How far the car's weight presses the wheels up into the body once it has stopped bouncing. */
+const SAG = 0.087;
+/** Height of the axles, seen from the car, once it stands on its springs. */
+export const axleHeight = (config: VehicleConfig): number => config.connectionPointY - config.suspensionRestLength + SAG;
+/** Height of the road, seen the same way. */
+export const roadHeight = (config: VehicleConfig): number => axleHeight(config) - config.wheelRadius;
 
 export interface CarPaint {
   body: THREE.ColorRepresentation;
@@ -28,6 +45,14 @@ export interface CarMeshSet {
   trackHalfWidth: number;
   /** Where the tailpipe sits on this shell, for the boost flame. */
   exhaust: THREE.Vector3;
+  /** Camera positions on the car itself. */
+  eyes: { driver: THREE.Vector3; bonnet: THREE.Vector3 };
+  /** What the driver sees instead of the outer body, on the shells that have one modelled. */
+  cockpit?: THREE.Group;
+  /** The steering wheel, mounted at its rake; turn it about its own z. */
+  steering?: THREE.Object3D;
+  /** Head lamps and light lines, turned up for a race at night. */
+  nightLights: THREE.MeshStandardMaterial[];
 }
 
 /**
@@ -55,6 +80,8 @@ interface Palette {
   glass: THREE.MeshStandardMaterial;
   /** Headlamp lenses, faintly lit. */
   light: THREE.MeshStandardMaterial;
+  /** Light lines in the car's accent colour. */
+  neon: THREE.MeshStandardMaterial;
 }
 
 /** One surface of one part: its geometry, and which palette entry (or "lamp") paints it. */
@@ -63,7 +90,7 @@ interface Surface {
   kind: string;
 }
 
-/** A shell as it comes out of `public/models/cars.glb`, already fitted to the chassis. */
+/** A shell as it comes out of its model file, already fitted to the chassis. */
 interface ShellModel {
   body: Surface[];
   front: Surface[];
@@ -72,20 +99,25 @@ interface ShellModel {
   wheel: Surface[];
   track: number;
   exhaust: number[];
+  cockpit: Surface[];
+  steering: Surface[];
+  /** Hub x, y, z and rake in degrees. */
+  steeringMount?: number[];
+  eyes: { driver: number[]; bonnet: number[] };
 }
 
 let models: Map<string, ShellModel> | undefined;
 
 /**
- * Loads the four shells. Has to finish before the first `buildCarMesh`. The models carry no
+ * Loads the shells. Has to finish before the first `buildCarMesh`. The models carry no
  * textures — every surface is painted here, by kind — so the same file parses under Node for the
  * regression tests, which hand it over as a buffer. Sources and licences are in CREDITS.md.
  */
-export async function loadCarModels(source: string | ArrayBuffer = import.meta.env.BASE_URL + "models/cars.glb"): Promise<void> {
+export async function loadCarModels(sources: (string | ArrayBuffer)[] = CAR_STYLES.map(style => import.meta.env.BASE_URL + modelFile(style))): Promise<void> {
   const loader = new GLTFLoader();
-  const gltf = typeof source === "string" ? await loader.loadAsync(source) : await loader.parseAsync(source, "");
-  models = new Map();
-  for (const shell of gltf.scene.children) {
+  const files = await Promise.all(sources.map(source => typeof source === "string" ? loader.loadAsync(source) : loader.parseAsync(source, "")));
+  models ??= new Map();
+  for (const shell of files.flatMap(gltf => gltf.scene.children)) {
     const part = (name: string): Surface[] => {
       const surfaces: Surface[] = [];
       // The loader renames repeats, so the second shell's "body" arrives as "body_1".
@@ -97,12 +129,14 @@ export async function loadCarModels(source: string | ArrayBuffer = import.meta.e
     models.set(shell.name, {
       body: part("body"), front: part("front"), rear: part("rear"), wheel: part("wheel"),
       track: shell.userData.track, exhaust: shell.userData.exhaust,
+      cockpit: part("cockpit"), steering: part("steering"), steeringMount: shell.userData.steering,
+      eyes: { driver: shell.userData.driver, bonnet: shell.userData.bonnet },
     });
   }
 }
 
 function lampMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color: "#e52e3a", emissive: "#ff1010", emissiveIntensity: 0.15, roughness: 0.4, side: THREE.DoubleSide });
+  return new THREE.MeshStandardMaterial({ color: "#8c0a18", emissive: "#ff0418", emissiveIntensity: 0.15, roughness: 0.4, side: THREE.DoubleSide });
 }
 
 function buildPalette(paint: CarPaint): Palette {
@@ -125,6 +159,7 @@ function buildPalette(paint: CarPaint): Palette {
     chrome: new THREE.MeshStandardMaterial({ color: "#eef4f8", roughness: 0.05, metalness: 1, envMapIntensity: 3.4 }),
     glass: new THREE.MeshStandardMaterial({ color: "#0f1720", roughness: 0.04, metalness: 0.95, envMapIntensity: 3.2 }),
     light: new THREE.MeshStandardMaterial({ color: "#fff4dc", emissive: "#ffe9b8", emissiveIntensity: 0.7, roughness: 0.3 }),
+    neon: new THREE.MeshStandardMaterial({ color: "#05070a", emissive: paint.accent, emissiveIntensity: 0.6, roughness: 0.4 }),
   };
   // The shells are modelled as open sheets — a wing is one layer, and a panel that has come away
   // shows the inside of the car — so every surface has to draw from both sides.
@@ -132,17 +167,21 @@ function buildPalette(paint: CarPaint): Palette {
   return palette;
 }
 
-/** Z-forward racer; the wheels sit where the physics chassis has them whatever the shell. */
-export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarStyle = "formula"): CarMeshSet {
-  const model = models?.get(style);
+/**
+ * Z-forward racer; the wheels sit where the physics chassis has them whatever the shell. `light`
+ * asks for the model's cheaper version, if it has one, for cars that are mostly seen from afar.
+ */
+export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarStyle = "nalgae", light = false): CarMeshSet {
+  const model = (light ? models?.get(style + "_lod") : undefined) ?? models?.get(style);
   if (!model) throw new Error(`No "${style}" shell: loadCarModels() has to finish before a car is built`);
-  const mat = buildPalette(paint);
+  const palette = buildPalette(paint), mat = palette;
   const brakeLights: THREE.Mesh[] = [];
-  const assemble = (group: THREE.Group, surfaces: Surface[]): THREE.Group => {
+  const assemble = (group: THREE.Group, surfaces: Surface[], mat = palette): THREE.Group => {
     for (const { geometry, kind } of surfaces) {
       // A tail light gets a material of its own: braking lights them one car at a time.
       const mesh = new THREE.Mesh(geometry, kind === "lamp" ? lampMaterial() : mat[kind as keyof Palette]);
       mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.userData.kind = kind;
       if (kind === "lamp") brakeLights.push(mesh);
       group.add(mesh);
     }
@@ -156,7 +195,7 @@ export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarS
   rearWing.name = "rear-wing";
   root.add(frontWing, rearWing);
 
-  const wheelY = config.connectionPointY - config.suspensionRestLength;
+  const wheelY = axleHeight(config);
   const wheels = Array.from({ length: 4 }, (_, i) => {
     // The hub is what the chassis steers and spins; the tyre inside it is the one modelled wheel,
     // turned round on the left-hand side so its face still points outwards.
@@ -167,7 +206,31 @@ export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarS
     root.add(hub);
     return hub;
   });
+  // Only the player ever sits inside, and only in one view, so the cockpit starts hidden.
+  let cockpit: THREE.Group | undefined, steering: THREE.Object3D | undefined;
+  if (model.cockpit.length > 0) {
+    // Gauges and trim lines get lamps of their own that stay dim: turned up with the headlights
+    // they would outshine the road.
+    // The dash and wheel are satin rather than dead matte: up close, the street's lights running
+    // over them are all that gives them a shape.
+    const trim = { ...palette, light: palette.light.clone(), neon: palette.neon.clone(), carbon: palette.carbon.clone(), rubber: palette.rubber.clone(), metal: palette.metal.clone() };
+    trim.light.emissiveIntensity = 0.35; trim.neon.emissiveIntensity = 0.45;
+    trim.carbon.setValues({ color: "#1f2430", roughness: 0.5, metalness: 0.25, envMapIntensity: 1.0 });
+    trim.rubber.setValues({ color: "#3a4152", roughness: 0.42, metalness: 0.2, envMapIntensity: 1.9 });
+    trim.metal.setValues({ roughness: 0.34, envMapIntensity: 1.5 });
+    cockpit = assemble(new THREE.Group(), model.cockpit, trim);
+    cockpit.name = "cockpit"; cockpit.visible = false;
+    if (model.steeringMount) {
+      const [x, y, z, rake] = model.steeringMount, mount = new THREE.Group();
+      steering = assemble(new THREE.Group(), model.steering, trim);
+      mount.position.set(x, y, z); mount.rotation.x = THREE.MathUtils.degToRad(rake);
+      mount.add(steering); cockpit.add(mount);
+    }
+    root.add(cockpit);
+  }
   return {
+    cockpit, steering, nightLights: [mat.light, mat.neon],
+    eyes: { driver: new THREE.Vector3().fromArray(model.eyes.driver), bonnet: new THREE.Vector3().fromArray(model.eyes.bonnet) },
     root, wheels, brakeLights, bodyMaterial: mat.paint, frontWing, rearWing,
     trackHalfWidth: model.track, exhaust: new THREE.Vector3().fromArray(model.exhaust),
   };

@@ -7,3 +7,5 @@ artifacts/
 before.png
 .claude/
 .vscode/
+__pycache__/
+*.blend1

@@ -1,21 +1,16 @@
-import { existsSync, readFileSync, readdirSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
-let pw;
-try { pw = await import("playwright"); } catch {
-  const links = join(process.env.LOCALAPPDATA, "ms-playwright", ".links");
-  for (const name of readdirSync(links)) {
-    const modulePath = join(readFileSync(join(links, name), "utf8").trim(), "index.mjs");
-    if (existsSync(modulePath)) { pw = await import(pathToFileURL(modulePath).href); break; }
-  }
-}
-assert.ok(pw, "Install Playwright or provide the existing local browser tooling.");
+import { chromium } from "playwright-core";
+// The catalogue is plain data with type annotations, which Node reads as it is.
+const { CARS } = await import("../src/vehicle/CarCatalog.ts");
+const { TRACKS } = await import("../src/track/TrackCatalog.ts");
+const BASE = process.env.GAME_URL ?? "http://127.0.0.1:5173/";
 mkdirSync("artifacts", { recursive: true });
 // Headless Chromium renders in software unless asked not to, and at one frame a second the
 // countdown alone outlasts the timeouts below. These flags put it on the real GPU when there is one.
-const browser = await pw.chromium.launch({ headless: true, args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
+const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.setDefaultTimeout(120000); // a click waits out shaders being made, which is slow on a busy machine
 const errors = [], warnings = [];
 page.on("pageerror", error => errors.push(error.message));
 page.on("console", message => {
@@ -23,18 +18,22 @@ page.on("console", message => {
   if (message.type() === "warning") warnings.push(message.text());
 });
 try {
-  await page.goto("http://127.0.0.1:5173/");
+  await page.goto(BASE);
   await page.locator("#start-button").waitFor({ state: "visible", timeout: 60000 });
   await page.waitForTimeout(600);
-  assert.equal(await page.locator(".track-card").count(), 3, "the grid should offer three circuits");
+  assert.equal(await page.locator(".track-card").count(), TRACKS.length, "the grid should offer every circuit");
   assert.equal(await page.locator(".track-card.selected").count(), 1);
-  assert.equal(await page.locator(".car-card").count(), 8, "the garage should offer eight cars");
+  assert.equal(await page.locator(".car-card").count(), CARS.length, "the garage should offer every car in the catalogue");
+  assert.equal(await page.locator(".track-card").first().getAttribute("data-track"), "neon-district", "the new circuit leads");
+  await page.locator('.track-card[data-track="apex-gp"]').click();
   assert.equal(await page.locator(".car-card.selected").count(), 1);
-  await page.locator('.car-card[data-car="hornet-v8"]').click();
-  assert.equal(await page.locator('.car-card[data-car="hornet-v8"]').getAttribute("aria-checked"), "true");
+  await page.locator("#garage-button").click();
+  await page.locator('.car-card[data-car="thorne-v8"]').click();
+  assert.equal(await page.locator('.car-card[data-car="thorne-v8"]').getAttribute("aria-checked"), "true");
+  await page.locator("#garage-back").click();
   await page.screenshot({ path: "artifacts/start-desktop.png" });
   await page.locator("#start-button").click();
-  await page.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
   await page.waitForTimeout(150);
   await page.screenshot({ path: "artifacts/race-desktop.png" });
   await page.keyboard.down("KeyW"); await page.waitForFunction(() => window.__racing.playerVehicle.telemetry.forwardSpeedMs > 8, { timeout: 20000 }); await page.keyboard.up("KeyW");
@@ -52,9 +51,12 @@ try {
   await page.keyboard.down("KeyS");
   await page.waitForFunction(() => window.__racing.playerVehicle.telemetry.forwardSpeedMs < -1, null, { timeout: 40000 });
   await page.keyboard.up("KeyS");
-  await page.keyboard.press("KeyC");
-  await page.waitForTimeout(200);
-  await page.keyboard.press("KeyC");
+  // C walks through all four views and lands back where it began, and the choice is remembered.
+  // The key is read once a frame, so each press waits for the one before it to land.
+  for (const next of ["far", "bonnet", "driver", "chase"]) {
+    await page.keyboard.press("KeyC");
+    await page.waitForFunction(view => localStorage.getItem("apex.view") === view, next, { timeout: 10000 });
+  }
   await page.keyboard.down("Space");
   assert.equal(await page.evaluate(() => window.__racing.input.sample().handbrake), true, "Space should engage the drift handbrake");
   await page.keyboard.up("Space");
@@ -100,12 +102,23 @@ try {
       const yaw = window.__crashYaw;
       g.playerVehicle.body.setLinvel({ x: Math.sin(yaw) * 48, y: 0, z: Math.cos(yaw) * 48 }, true);
     };
-    g.playerVehicle.resetTo(frame.point, window.__crashYaw);
+    window.__crashPoint = frame.point;
   });
-  await page.waitForTimeout(700);
-  await page.evaluate(() => window.__fireAtWall());
-  await page.waitForFunction(() => window.__racing.playerVehicle.damage.worstCorner > 0.55, null, { timeout: 20000 });
-  await page.waitForTimeout(400);
+  // Waits are in simulated time: under load the game runs slower than the clock on the wall. And the
+  // field laps through here, so a run that a passing car spoils starts over with a repaired car.
+  const simulate = async ms => {
+    const until = await page.evaluate(add => window.__racing.raceManager.clockMs + add, ms);
+    await page.waitForFunction(at => window.__racing.raceManager.clockMs >= at, until, { timeout: 60000 });
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.evaluate(() => window.__racing.playerVehicle.resetTo(window.__crashPoint, window.__crashYaw));
+    await simulate(700);
+    await page.evaluate(() => window.__fireAtWall());
+    await simulate(1500);
+    const worst = await page.evaluate(() => window.__racing.playerVehicle.damage.worstCorner);
+    console.log(`run ${attempt + 1} at the wall: worst corner ${worst.toFixed(2)}`);
+    if (worst > 0.55) break;
+  }
   const bent = await page.evaluate(() => ({
     broken: window.__racing.playerVehicle.telemetry.brokenParts,
     debris: window.__racing.debris.count,
@@ -124,9 +137,9 @@ try {
   for (let attempt = 0; attempt < 4; attempt++) {
     if (await page.evaluate(() => window.__racing.playerVehicle.telemetry.brokenParts > 0)) break;
     await page.evaluate(() => window.__aimAtWall());
-    await page.waitForTimeout(500);
+    await simulate(500);
     await page.evaluate(() => window.__fireAtWall());
-    await page.waitForTimeout(2500);
+    await simulate(1500);
   }
   await page.waitForFunction(() => window.__racing.playerVehicle.telemetry.brokenParts > 0, null, { timeout: 15000 });
   await page.waitForTimeout(500);
@@ -150,7 +163,7 @@ try {
   assert.ok(crash.goneMarkers > 0, "the panel must mark the parts that have gone");
   assert.equal(crash.stillLoose, 0, "a part that has gone must stop being marked as merely loose");
   await page.keyboard.press("KeyR");
-  await page.waitForTimeout(400);
+  await simulate(400);
   const repaired = await page.evaluate(() => ({
     broken: window.__racing.playerVehicle.telemetry.brokenParts,
     wingVisible: window.__racing.playerVehicle.meshes.frontWing.visible,
@@ -178,7 +191,7 @@ try {
     ai: window.__racing.aiEntries.map(e => ({ name: e.racer.name, speed: e.vehicle.telemetry.speedKmh, progress: e.racer.distanceTraveled })),
   }));
   assert.equal(diagnostics.cars, 12);
-  assert.equal(diagnostics.playerCar, "hornet-v8", "the picked car must be the one you drive");
+  assert.equal(diagnostics.playerCar, "thorne-v8", "the picked car must be the one you drive");
   assert.equal(diagnostics.reflectionProbe, true, "the sky has to be baked into a reflection probe");
   assert.ok(diagnostics.environmentIntensity > 0);
   assert.ok(diagnostics.shells.length >= 3, "the grid must field a mixed set of shells: " + diagnostics.shells);
@@ -189,12 +202,13 @@ try {
 
   const mobileContext = await browser.newContext({ viewport: { width: 640, height: 1138 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   const mobile = await mobileContext.newPage();
+  mobile.setDefaultTimeout(120000); // a click waits out shaders being made, which is slow on a busy machine
   mobile.on("pageerror", error => errors.push(error.message));
-  await mobile.goto("http://127.0.0.1:5173/");
+  await mobile.goto(BASE);
   await mobile.locator("#start-button").waitFor({ state: "visible", timeout: 60000 });
   await mobile.locator("#start-button").tap();
   await mobile.locator(".touch-controls").waitFor({ state: "visible" });
-  await mobile.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
+  await mobile.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
   assert.equal(await mobile.locator('[data-control="KeyA"]').count(), 0, "the arrow keys gave way to the steering pad");
   const gasBox = await mobile.locator('[data-control="KeyW"]').boundingBox();
   const padBox = await mobile.locator("[data-steer-pad]").boundingBox();
@@ -270,12 +284,13 @@ try {
   const tours = {};
   for (const id of ["switchback-park", "infinity-drift"]) {
     const tour = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    tour.setDefaultTimeout(120000); // a click waits out shaders being made, which is slow on a busy machine
     tour.on("pageerror", error => errors.push(id + ": " + error.message));
     tour.on("console", message => { if (message.type() === "error") errors.push(id + ": " + message.text()); });
-    await tour.goto("http://127.0.0.1:5173/");
+    await tour.goto(BASE);
     await tour.locator(`.track-card[data-track="${id}"]`).click();
     await tour.locator("#start-button").click();
-    await tour.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
+    await tour.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
     await tour.keyboard.down("KeyW");
     await tour.waitForTimeout(6000);
     await tour.keyboard.up("KeyW");
@@ -298,19 +313,37 @@ try {
 
   // The pause screen has to offer a way back out of the race.
   const menuPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  menuPage.setDefaultTimeout(120000); // a click waits out shaders being made, which is slow on a busy machine
   menuPage.on("pageerror", error => errors.push("menu: " + error.message));
-  await menuPage.goto("http://127.0.0.1:5173/");
+  menuPage.on("console", message => { if (message.type() === "error") errors.push("menu: " + message.text()); });
+  // Picture and view chosen on the start screen have to reach the race. This one runs in the city.
+  await menuPage.goto(BASE);
+  await menuPage.locator('#start-screen [data-group="quality"] [data-value="low"]').click();
+  await menuPage.locator('#start-screen [data-group="view"] [data-value="driver"]').click();
   await menuPage.locator("#start-button").click();
-  await menuPage.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
+  await menuPage.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
+  const city = await menuPage.evaluate(() => {
+    const g = window.__racing, m = g.playerVehicle.meshes, eye = m.root.worldToLocal(g.camera.position.clone());
+    return { track: g.track.id, cars: g.raceManager.racers.length, quality: g.quality.id, cockpit: m.cockpit.visible,
+      body: m.root.children.some(c => c.isMesh && c.visible), eyeOff: eye.distanceTo(m.eyes.driver) };
+  });
+  assert.equal(city.track, "neon-district");
+  assert.equal(city.cars, 8);
+  assert.equal(city.quality, "low");
+  assert.equal(city.cockpit, true, "the driver's view must draw the cockpit");
+  assert.equal(city.body, false, "the outer body must not show through in the driver's view");
+  assert.ok(city.eyeOff < 0.3, "the camera must sit at the driver's eyes: " + city.eyeOff);
+  await menuPage.screenshot({ path: "artifacts/city-driver-low.png" });
   await menuPage.locator("#pause-button").click();
+  await menuPage.screenshot({ path: "artifacts/pause.png" });
   await menuPage.locator("#menu-button").waitFor({ state: "visible" });
   await menuPage.locator("#menu-button").click();
   // The start screen is static markup, so wait for the cards the script builds rather than the button.
   await menuPage.locator(".track-card").first().waitFor({ state: "visible", timeout: 30000 });
-  assert.equal(await menuPage.locator(".track-card").count(), 3, "leaving a race must land back on the track picker");
+  assert.equal(await menuPage.locator(".track-card").count(), TRACKS.length, "leaving a race must land back on the track picker");
   assert.ok(await menuPage.locator("#start-button").isVisible());
   await menuPage.close();
 
-  console.log(JSON.stringify({ errors, warnings, speed, bent, crash, diagnostics, tours, menu: "passed", touch: "passed" }, null, 2));
+  console.log(JSON.stringify({ errors, warnings, speed, bent, crash, diagnostics, tours, city, menu: "passed", touch: "passed" }, null, 2));
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

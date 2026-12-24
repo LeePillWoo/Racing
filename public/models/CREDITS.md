@@ -1,20 +1,15 @@
 # 3D asset credits
 
-`cars.glb` and `trackside.glb` are built from the models below, downloaded from
+`trackside.glb` is built from the models below, downloaded from
 [Fab](https://www.fab.com) and used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Every model was modified for this game.
 
-## Cars — `cars.glb`
+## Cars — `cars/*.glb`
 
-Each car was cut into a body, a front piece, a rear piece and a single wheel, stretched to fit the
-game's chassis, and stripped of its textures and materials; the game paints every surface itself.
-
-| Node in `cars.glb` | Original | Author | Source |
-| --- | --- | --- | --- |
-| `formula` | Low Poly-F1 | SainDeveloper | https://www.fab.com/listings/ffcc8764-b4de-4659-8ac0-8bd7851d657c |
-| `hyper` | Low Poly Hypercar | SainDeveloper | https://www.fab.com/listings/72426de6-6dc2-45e3-93ce-bd14858862d0 |
-| `gt` | A Red Car | SerjogaSan | https://www.fab.com/listings/c86be43c-3923-4c98-b752-40bedb121239 |
-| `muscle` | Urban Series – Sport Car | UPWARD | https://www.fab.com/listings/70bbfd2b-7b13-4682-bbf8-592512682504 |
+NALGAE 01, THORNE V8, KKOMA R, NARU 97, CASSIAN GT, HARBOR, DOLMEN, FACET-E and NOCTIS are original
+designs, modelled for this game by the scripts in `tools/blender/`. No outside assets went into them,
+they copy no real car, and their names are invented. The signs, shopfronts and windows of the city are
+drawn in code (`src/city/CityTextures.ts`) and use invented or generic names.
 
 ## Trackside — `trackside.glb`
 

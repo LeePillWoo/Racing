@@ -64,6 +64,23 @@ export interface TrackTheme {
   banner: string;
 }
 
+/**
+ * The stretches a city lap is made of. Each has its own buildings, light colours and density; what
+ * they look like is in src/city/Districts.ts.
+ */
+export type DistrictKind = "market" | "downtown" | "tunnel" | "viaduct" | "harbour";
+
+export interface CityPlan {
+  /** Where each district begins, as a share of the lap, in driving order. The first starts at 0. */
+  districts: { from: number; kind: DistrictKind }[];
+  /** Everything past this line is open water: x * nx + z * nz > reach. The harbour bridge crosses it. */
+  water?: { nx: number; nz: number; reach: number };
+  /** Elevated railway, a straight line crossing over the streets, as two far-off points. */
+  railway?: [[number, number], [number, number]];
+  /** Very tall towers placed where a straight points at them: x, z, height. */
+  landmarks: [number, number, number][];
+}
+
 export interface TrackDef {
   id: string;
   name: string;
@@ -75,6 +92,12 @@ export interface TrackDef {
   /** True when the layout deliberately crosses over itself, so kerbs and barriers get suppressed there. */
   crossover: boolean;
   controlPoints: Array<[number, number]>;
+  /** Which builder dresses the site: the open daylight circuits, or the rain-soaked city (src/city). */
+  scenery?: "circuit" | "city";
+  /** How the city is laid out. Only for `scenery: "city"`. */
+  city?: CityPlan;
+  /** Cars on the grid, the player included. Twelve unless a circuit says otherwise. */
+  grid?: number;
   theme: TrackTheme;
 }
 
@@ -131,6 +154,31 @@ const BLUE_HOUR: Mood = {
   grade: { saturation: 1.12, contrast: 1.1, shadows: [0.88, 0.94, 1.16], highlights: [1.08, 0.99, 0.9], vignette: 0.38 },
   floodlight: 1,
   hills: "#2d3152",
+};
+
+/** After midnight, raining. The city lights itself; only fog, exposure and grade are read from here. */
+const NEON_NIGHT: Mood = {
+  skyTop: "#04050d",
+  skyBottom: "#1a0c2c",
+  horizonGlow: "#3a1450",
+  clouds: { lit: "#3a1f4a", shade: "#0a0a16", cover: 0.4 },
+  background: "#150b26",
+  fog: { color: "#170e2c", near: 60, far: 420 },
+  hemisphere: { sky: "#6a78c8", ground: "#5a2458", intensity: 0.9 },
+  sun: { color: "#8fb4ff", intensity: 0, elevation: 40, azimuth: 0 },
+  exposure: 1.0,
+  grade: { saturation: 1.16, contrast: 1.12, shadows: [0.92, 0.94, 1.12], highlights: [1.03, 1.0, 1.0], vignette: 0.34 },
+  floodlight: 0,
+  hills: "#0d0a1a",
+};
+
+/** The same night an hour later and nearer the sea: colder haze, deeper blacks. */
+const SEA_NIGHT: Mood = {
+  ...NEON_NIGHT,
+  skyBottom: "#0c1c30",
+  background: "#0a1626",
+  fog: { color: "#0b1a30", near: 60, far: 420 },
+  grade: { saturation: 1.18, contrast: 1.12, shadows: [0.88, 0.97, 1.12], highlights: [1.02, 1.01, 1.0], vignette: 0.34 },
 };
 
 export const TRACKS: TrackDef[] = [
@@ -230,9 +278,87 @@ export const TRACKS: TrackDef[] = [
       banner: "INFINITY  /  DRIFT ARENA",
     },
   },
+  {
+    id: "neon-district",
+    name: "NEON DISTRICT",
+    subtitle: "비 오는 밤의 도심",
+    blurb: "네온 간판이 젖은 도로에 번지는 심야 도심 한 바퀴. 빌딩 사이 직선에서 부스터를 아끼지 마세요.",
+    laps: 3,
+    halfWidth: 8,
+    crossover: false,
+    scenery: "city",
+    grid: 8,
+    city: {
+      districts: [
+        { from: 0, kind: "market" }, { from: 0.235, kind: "downtown" }, { from: 0.49, kind: "tunnel" },
+        { from: 0.62, kind: "viaduct" }, { from: 0.705, kind: "harbour" }, { from: 0.932, kind: "market" },
+      ],
+      water: { nx: 0, nz: -1, reach: 100 },
+      railway: [[-420, 196], [640, 226]],
+      landmarks: [[118, 96, 290], [-34, 470, 250], [330, 420, 210], [150, -420, 230], [-60, -400, 180]],
+    },
+    controlPoints: [
+      [0, 0], [0, 90], [0, 180], [0, 265], [30, 325], [92, 350], [165, 346], [230, 322],
+      [262, 266], [254, 198], [218, 142], [210, 78], [238, 18], [264, -46], [250, -114],
+      [194, -158], [114, -166], [42, -148], [4, -86],
+    ],
+    theme: {
+      ...NEON_NIGHT,
+      terrain: "sand",
+      patches: [],
+      kerb: ["#20222e", "#3a3d4d"],
+      centerLine: false,
+      catchFence: false,
+      trees: 0,
+      grandstands: [],
+      balloons: 0,
+      pitBuilding: null,
+      banner: "NEON DISTRICT",
+    },
+  },
+  {
+    id: "harbor-skyway",
+    name: "HARBOR SKYWAY",
+    subtitle: "마천루와 바다 위 고속 구간",
+    blurb: "마천루 사이 긴 직선으로 출발해 골목 상점가와 지하차도를 지나 바다 위 다리를 전속력으로 건넙니다.",
+    laps: 2,
+    halfWidth: 8.5,
+    crossover: false,
+    scenery: "city",
+    grid: 8,
+    city: {
+      districts: [
+        { from: 0, kind: "downtown" }, { from: 0.2, kind: "market" }, { from: 0.4, kind: "viaduct" },
+        { from: 0.485, kind: "tunnel" }, { from: 0.61, kind: "harbour" }, { from: 0.885, kind: "downtown" },
+      ],
+      water: { nx: 0, nz: -1, reach: 175 },
+      railway: [[-620, 292], [420, 236]],
+      landmarks: [[24, 640, 280], [-150, 60, 300], [-520, 300, 220], [-170, -540, 250], [-470, -470, 210], [130, -430, 190]],
+    },
+    controlPoints: [
+      [0, 0], [0, 110], [0, 220], [-4, 330], [-46, 412], [-130, 450], [-222, 436], [-284, 372],
+      [-296, 286], [-262, 204], [-256, 122], [-296, 48], [-346, -26], [-362, -112], [-338, -198],
+      [-272, -258], [-182, -276], [-92, -258], [-28, -196], [-2, -104],
+    ],
+    theme: {
+      ...SEA_NIGHT,
+      terrain: "sand",
+      patches: [],
+      kerb: ["#20222e", "#3a3d4d"],
+      centerLine: false,
+      catchFence: false,
+      trees: 0,
+      grandstands: [],
+      balloons: 0,
+      pitBuilding: null,
+      banner: "HARBOR SKYWAY",
+    },
+  },
 ];
 
 export const DEFAULT_TRACK = TRACKS[0];
+/** The circuit the start screen opens on. */
+export const FEATURED_TRACK = TRACKS.find(track => track.id === "neon-district")!;
 
 /** What the ground is at a point: the last patch that covers it, or the base terrain. */
 export function groundAt(theme: TrackTheme, x: number, z: number): GroundPatch["kind"] {

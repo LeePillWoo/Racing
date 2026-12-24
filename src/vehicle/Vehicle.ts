@@ -2,10 +2,11 @@ import * as THREE from "three";
 import RAPIER from "@dimforge/rapier3d-compat";
 import { DEFAULT_VEHICLE_CONFIG, VehicleConfig, tireLateralGripCurve } from "./VehicleConfig";
 import { ExhaustFlame } from "../vfx/ExhaustFlame";
+import { Instruments } from "./Instruments";
 import { Drivetrain } from "./Drivetrain";
 import { DriftSystem } from "./DriftSystem";
 import { findWallContact } from "./WallBounce";
-import { buildCarMesh, CarMeshSet } from "./CarMesh";
+import { buildCarMesh, CarMeshSet, roadHeight, VISIBLE_STEER } from "./CarMesh";
 import { CarModel, DEFAULT_CAR } from "./CarCatalog";
 import { BROKEN_WHEEL_GRIP, BROKEN_WING_GRIP, CarPart, DamageModel, LOOSE_WHEEL_GRIP, LOOSE_WING_GRIP, WHEEL_PARTS } from "./Damage";
 import { clamp, damp, lerp, smoothstep } from "../utils/MathUtils";
@@ -65,9 +66,15 @@ export interface BrokenPart {
   object: THREE.Object3D;
 }
 
+/** A knock against something: where, which way it pushed the car, and how fast the two met. */
+export interface Hit { x: number; z: number; normalX: number; normalZ: number; speed: number }
+/** Velocity lost in one step, m/s, that only another car or a barrier can account for. */
+const CAR_HIT_SPEED = 1.6;
+
 export class Vehicle {
   readonly config: VehicleConfig;
-  private readonly exhaust = new ExhaustFlame();
+  private readonly exhaust: ExhaustFlame;
+  private readonly instruments?: Instruments;
   readonly body: RAPIER.RigidBody;
   readonly controller: RAPIER.DynamicRayCastVehicleController;
   readonly meshes: CarMeshSet;
@@ -89,6 +96,7 @@ export class Vehicle {
   private previousVelocityZ = 0;
   /** Impact speed of the most recent wall hit, consumed by the camera shake. */
   private pendingImpact = 0;
+  private pendingHit: Hit | null = null;
   private readonly wheelLocal: WheelLocal[];
   private readonly drivetrain: Drivetrain;
   private readonly drift: DriftSystem;
@@ -118,7 +126,9 @@ export class Vehicle {
     config: VehicleConfig = DEFAULT_VEHICLE_CONFIG,
     // The shell to wear. `color` still wins over the model's own body paint so a race can keep
     // giving every car its own identity colour on the minimap and in the standings.
-    readonly car: CarModel = DEFAULT_CAR
+    readonly car: CarModel = DEFAULT_CAR,
+    /** Wear the model's cheaper version, if it has one. */
+    lightModel = false
   ) {
     this.rapier = rapier;
     this.world = world;
@@ -185,8 +195,9 @@ export class Vehicle {
     this.drivetrain = new Drivetrain(config.drivetrain, config.wheelRadius);
     this.drift = new DriftSystem(config.drift);
 
-    this.meshes = buildCarMesh(config, { body: color, accent: car.paint.accent }, car.style);
-    this.exhaust.root.position.copy(this.meshes.exhaust);
+    this.meshes = buildCarMesh(config, { body: color, accent: car.paint.accent }, car.style, lightModel);
+    this.exhaust = new ExhaustFlame(this.meshes.exhaust, roadHeight(config), car.singlePipe);
+    if (this.meshes.cockpit) this.instruments = Instruments.fit(this.meshes.cockpit, car.paint.accent);
     this.meshes.root.add(this.exhaust.root);
     scene.add(this.meshes.root);
   }
@@ -228,6 +239,7 @@ export class Vehicle {
       const side = Math.sign(forward.x * normalZ - forward.z * normalX) || 1;
       this.body.applyTorqueImpulse({ x: 0, y: side * kick * glancing, z: 0 }, true);
       this.pendingImpact = Math.max(this.pendingImpact, approachSpeed);
+      this.recordHit(normalX, normalZ, approachSpeed);
     }
 
     this.wallRecoveryTime = 0.7;
@@ -235,6 +247,32 @@ export class Vehicle {
     this.wallNormalZ = normalZ;
     this.touchingWall = true;
     this.body.addForce({ x: normalX * config.wallSeparationForce, y: 0, z: normalZ * config.wallSeparationForce }, true);
+  }
+
+  /** The corner of the chassis that lies furthest against the push is where the two touched. */
+  private touchPoint(normalX: number, normalZ: number): { x: number; z: number } {
+    const at = this.body.translation(), forward = this.forwardVector(), { x, z } = this.config.chassisHalfExtents;
+    const along = -(forward.x * normalX + forward.z * normalZ), across = -(forward.z * normalX - forward.x * normalZ);
+    // Flat against a wall both ends touch, so the point slides to the middle rather than picking one.
+    const ahead = clamp(along * 4, -1, 1) * z, aside = clamp(across * 4, -1, 1) * (x + 0.2);
+    return { x: at.x + forward.x * ahead + forward.z * aside, z: at.z + forward.z * ahead - forward.x * aside };
+  }
+
+  private recordHit(normalX: number, normalZ: number, speed: number): void {
+    if (this.pendingHit && this.pendingHit.speed >= speed) return;
+    this.pendingHit = { ...this.touchPoint(normalX, normalZ), normalX, normalZ, speed };
+  }
+
+  /** The hardest knock since the last call, from a barrier or another car. */
+  consumeHit(): Hit | null {
+    const hit = this.pendingHit;
+    this.pendingHit = null;
+    return hit;
+  }
+
+  /** Where the car is rubbing along a barrier right now, if it is. */
+  get scrape(): { x: number; z: number; normalX: number; normalZ: number } | null {
+    return this.touchingWall ? { ...this.touchPoint(this.wallNormalX, this.wallNormalZ), normalX: this.wallNormalX, normalZ: this.wallNormalZ } : null;
   }
 
   /** Impact speed of the last wall hit, in m/s; reading it clears the value. */
@@ -263,6 +301,8 @@ export class Vehicle {
     this.wallRecoveryTime = Math.max(0, this.wallRecoveryTime - dt);
     this.visualClock += dt;
     this.applyWallResponse();
+    const shove = Math.hypot(deltaVx, deltaVz);
+    if (!this.touchingWall && shove > CAR_HIT_SPEED) this.recordHit(deltaVx / shove, deltaVz / shove, shove);
     if (this.wallRecoveryTime > 0) {
       const angularVelocity = this.body.angvel();
       this.body.setAngvel({ x: angularVelocity.x, y: clamp(angularVelocity.y, -1.3, 1.3), z: angularVelocity.z }, true);
@@ -505,6 +545,7 @@ export class Vehicle {
     // it means a reset can put the car back together by making the originals visible again.
     const loose = object.clone();
     object.matrixWorld.decompose(loose.position, loose.quaternion, loose.scale);
+    loose.scale.setScalar(1);
     object.visible = false;
     this.detachedParts.push({ part, object: loose });
   }
@@ -529,6 +570,44 @@ export class Vehicle {
     return this.detachedParts.splice(0, this.detachedParts.length);
   }
 
+  /** World position of the pipe and how hard the boost burns there, for the shimmer above it. */
+  exhaustHeat(target: THREE.Vector3): number {
+    this.exhaust.root.getWorldPosition(target);
+    return this.exhaust.root.visible ? this.exhaust.heat : 0;
+  }
+
+  /** Lateral speed of the slide, m/s, positive to the car's left. */
+  slide(): number {
+    const v = this.body.linvel(), f = this.forwardVector();
+    return v.x * f.z - v.z * f.x;
+  }
+
+  /** Colour of the light this car throws on the road at night. */
+  get glow(): THREE.ColorRepresentation { return this.car.paint.accent; }
+
+  /** Running lights for a race after dark: lamps lit all the time, tail lights included. */
+  setNightLights(): void {
+    // Any brighter and the tone curve turns the red to orange.
+    this.tailGlow = 1.1; this.brakeGlow = 2.4;
+    for (const [i, material] of this.meshes.nightLights.entries()) material.emissiveIntensity = i === 0 ? 4 : 2;
+  }
+
+  /**
+   * Swaps the outer body for the cockpit, for the driver's own view. A shell without a cockpit
+   * stays as it is: its eye point sits ahead of the windscreen, where nothing blocks the road.
+   */
+  setInside(inside: boolean): void {
+    const { root, cockpit } = this.meshes;
+    if (!cockpit) return;
+    for (const child of root.children) {
+      if (child === cockpit) child.visible = inside;
+      else if (child instanceof THREE.Mesh || child === this.exhaust.root) child.visible = !inside;
+      // Wings and wheels may have been knocked off, which is what their own visibility records;
+      // scaling them away leaves that alone.
+      else child.scale.setScalar(inside ? 1e-4 : 1);
+    }
+  }
+
   /** Syncs the three.js meshes to the latest physics state. Call once per render frame (after physics steps). */
   syncVisuals(): void {
     const t = this.body.translation();
@@ -548,7 +627,7 @@ export class Vehicle {
       const wheelMesh = this.meshes.wheels[i];
       wheelMesh.position.set(Math.sign(local.x) * this.meshes.trackHalfWidth, this.config.connectionPointY - susLength, local.z);
 
-      const steer = this.controller.wheelSteering(i) ?? 0;
+      const steer = (this.controller.wheelSteering(i) ?? 0) * VISIBLE_STEER;
       const spin = this.wheelSpin[i];
       const qSteer = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), steer);
       const qSpin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), spin);
@@ -580,8 +659,10 @@ export class Vehicle {
 
     for (const bl of this.meshes.brakeLights) {
       const mat = bl.material as THREE.MeshStandardMaterial;
-      mat.emissiveIntensity = this.brakeLightsOn ? 9 : 0.15;
+      mat.emissiveIntensity = this.brakeLightsOn ? this.brakeGlow : this.tailGlow;
     }
+    if (this.meshes.cockpit?.visible) this.instruments?.update(this.lastTelemetry);
+    if (this.meshes.steering) this.meshes.steering.rotation.z = -this.currentSteerAngle * 2.6;
 
     // Break parts off after the chassis has been placed, so each one starts from the right spot.
     while (this.pendingBreaks.length) {
@@ -594,6 +675,8 @@ export class Vehicle {
   }
 
   private brakeLightsOn = false;
+  private tailGlow = 0.15;
+  private brakeGlow = 9;
 
   get telemetry(): VehicleTelemetry {
     return this.lastTelemetry;
@@ -644,6 +727,7 @@ export class Vehicle {
     this.wallNormalX = 0;
     this.wallNormalZ = 0;
     this.pendingImpact = 0;
+    this.pendingHit = null;
     this.previousVelocityX = 0;
     this.previousVelocityZ = 0;
     this.drivetrain.reset();

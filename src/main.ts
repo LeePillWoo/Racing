@@ -1,9 +1,15 @@
 import "./style.css";
 import { Game } from "./core/Game";
-import { TRACKS, TrackDef } from "./track/TrackCatalog";
+import { FEATURED_TRACK, TRACKS, TrackDef } from "./track/TrackCatalog";
 import { TrackPath } from "./track/TrackPath";
-import { CARS, CarModel } from "./vehicle/CarCatalog";
-import type { CarStyle } from "./vehicle/CarMesh";
+import { drawCarThumb } from "./vehicle/CarThumb";
+import { QUALITIES, QualityId, loadQuality, saveQuality } from "./core/Quality";
+import { VIEWS, ViewId, loadView, saveView } from "./camera/Views";
+import { MOTIONS, Motion, loadMotion, saveMotion } from "./core/Settings";
+import { VOLUMES, Volume, loadVolume, saveVolume } from "./audio/Sound";
+import { CARS } from "./vehicle/CarCatalog";
+import { preloadCarModels } from "./vehicle/CarModels";
+import { GarageScreen } from "./ui/GarageScreen";
 
 /** Draws a circuit's outline into a card-sized canvas, so the picker shows the actual layout. */
 function drawThumb(canvas: HTMLCanvasElement, path: TrackPath): void {
@@ -33,68 +39,6 @@ function drawThumb(canvas: HTMLCanvasElement, path: TrackPath): void {
   ctx.fillRect(offX + (start.x - minX) * scale - 3, offY + (start.z - minZ) * scale - 3, 6, 6);
 }
 
-/**
- * A side-profile silhouette of each shell, drawn flat in 2D. A real 3D preview would mean a second
- * renderer and a second scene on a screen that has to appear instantly; a 60-line sketch says
- * "open-wheel" or "muscle car" just as clearly.
- */
-function drawCarThumb(canvas: HTMLCanvasElement, model: CarModel): void {
-  const w = 132, h = 63;
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext("2d")!;
-  const body = String(model.paint.body), accent = String(model.paint.accent);
-  const ground = 50, wheelR = 9;
-  const plate = (x: number, y: number, width: number, height: number, color: string, radius = 3) => {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(x, y, width, height, radius);
-    ctx.fill();
-  };
-  const shells: Record<CarStyle, () => void> = {
-    formula: () => {
-      plate(24, 34, 84, 9, body, 4);
-      plate(96, 30, 26, 6, body, 3);          // nose
-      plate(112, 38, 16, 4, accent, 2);       // front wing
-      plate(4, 20, 6, 18, body, 2);           // rear wing pylon
-      plate(2, 17, 24, 5, accent, 2);
-      ctx.fillStyle = accent;
-      ctx.beginPath(); ctx.arc(66, 30, 6, 0, Math.PI * 2); ctx.fill();
-    },
-    gt: () => {
-      plate(12, 28, 112, 16, body, 5);
-      plate(40, 14, 54, 15, body, 6);
-      plate(46, 17, 42, 9, "#22303d", 3);     // glasshouse
-      plate(6, 12, 22, 5, accent, 2);         // rear wing
-      plate(8, 17, 5, 11, body, 2);
-      plate(116, 42, 14, 4, accent, 2);       // splitter
-    },
-    hyper: () => {
-      ctx.fillStyle = body;
-      ctx.beginPath();
-      ctx.moveTo(14, 44); ctx.lineTo(24, 30); ctx.lineTo(74, 22);
-      ctx.lineTo(112, 30); ctx.lineTo(128, 42); ctx.lineTo(128, 46); ctx.lineTo(14, 46);
-      ctx.closePath(); ctx.fill();
-      plate(52, 19, 40, 8, "#22303d", 4);     // canopy
-      plate(4, 10, 26, 5, accent, 2);         // swan wing
-      plate(10, 15, 5, 13, body, 2);
-      plate(118, 44, 12, 4, accent, 2);
-    },
-    muscle: () => {
-      plate(10, 26, 116, 19, body, 4);
-      plate(36, 10, 56, 18, body, 5);
-      plate(42, 13, 44, 11, "#22303d", 3);
-      plate(96, 14, 20, 12, "#2c3038", 2);    // blower
-      plate(100, 9, 12, 6, accent, 2);
-      plate(6, 20, 26, 5, accent, 2);         // duckbill
-    },
-  };
-  shells[model.style]();
-  ctx.fillStyle = "#15202c";
-  for (const x of [34, 100]) { ctx.beginPath(); ctx.arc(x, ground, wheelR, 0, Math.PI * 2); ctx.fill(); }
-  ctx.fillStyle = accent;
-  for (const x of [34, 100]) { ctx.beginPath(); ctx.arc(x, ground, wheelR * 0.42, 0, Math.PI * 2); ctx.fill(); }
-}
-
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById("viewport") as HTMLCanvasElement;
   const uiRoot = document.getElementById("ui-root") as HTMLElement;
@@ -107,12 +51,10 @@ async function bootstrap(): Promise<void> {
   const raceSpecs = document.getElementById("race-specs")!;
   const blurb = document.getElementById("track-blurb")!;
   const brandTrack = document.getElementById("brand-track")!;
-  const carSelect = document.getElementById("car-select")!;
 
-  let selected: TrackDef = TRACKS[0];
-  let selectedCar: CarModel = CARS[0];
+  let selected: TrackDef = FEATURED_TRACK;
+  let game: Game | undefined;
   const cards = new Map<string, HTMLButtonElement>();
-  const carCards = new Map<string, HTMLButtonElement>();
 
   function select(track: TrackDef, lengthKm: string): void {
     selected = track;
@@ -124,44 +66,47 @@ async function bootstrap(): Promise<void> {
     blurb.textContent = track.blurb;
     brandTrack.textContent = track.subtitle;
     raceSpecs.innerHTML =
-      `<div><b>12</b><span>DRIVERS</span></div>` +
-      `<div><b>${String(track.laps).padStart(2, "0")}</b><span>LAPS</span></div>` +
-      `<div><b>${lengthKm}</b><span>KM / LAP</span></div>`;
+      `<div><b>${track.grid ?? 12}</b><span>대 출전</span></div>` +
+      `<div><b>${track.laps}</b><span>바퀴</span></div>` +
+      `<div><b>${lengthKm}</b><span>km 한 바퀴</span></div>`;
   }
 
-  function selectCar(model: CarModel): void {
-    selectedCar = model;
-    carCards.forEach((card, id) => {
-      const on = id === model.id;
-      card.classList.toggle("selected", on);
-      card.setAttribute("aria-checked", String(on));
+  /** A row of exclusive choices. Every group with the same name stays in step with the others. */
+  function segmented<T extends string>(group: string, options: { id: T; label: string }[], current: T, choose: (id: T) => void): (id: T) => void {
+    const buttons: { id: T; button: HTMLButtonElement }[] = [];
+    const mark = (id: T): void => buttons.forEach(entry => entry.button.setAttribute("aria-checked", String(entry.id === id)));
+    document.querySelectorAll<HTMLElement>(`[data-group="${group}"]`).forEach(root => {
+      for (const { id, label } of options) {
+        const button = document.createElement("button");
+        button.type = "button"; button.textContent = label; button.dataset.value = id;
+        button.setAttribute("role", "radio");
+        button.addEventListener("click", () => { mark(id); choose(id); });
+        buttons.push({ id, button }); root.append(button);
+      }
     });
+    mark(current);
+    return mark;
   }
+  segmented<QualityId>("quality", Object.values(QUALITIES), loadQuality().id, saveQuality);
+  segmented<Motion>("motion", MOTIONS, loadMotion(), id => { saveMotion(id); game?.setMotion(id); });
+  segmented<Volume>("volume", VOLUMES, loadVolume(), id => { saveVolume(id); game?.setVolume(id); });
+  const markView = segmented<ViewId>("view", VIEWS, loadView(), id => { if (game) game.chooseView(id); else saveView(id); });
+  const viewName = document.getElementById("view-name")!;
+  const showView = (id: ViewId): void => { markView(id); viewName.textContent = VIEWS.find(view => view.id === id)!.label; };
+  showView(loadView());
+  window.addEventListener("viewchange", event => showView((event as CustomEvent<ViewId>).detail));
 
-  for (const model of CARS) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "car-card";
-    card.dataset.car = model.id;
-    card.setAttribute("role", "radio");
-    const thumb = document.createElement("canvas");
-    thumb.className = "car-thumb";
-    drawCarThumb(thumb, model);
-    const name = document.createElement("span");
-    name.className = "car-name";
-    name.textContent = model.name;
-    const sub = document.createElement("span");
-    sub.className = "car-sub";
-    sub.textContent = model.blurb;
-    card.append(thumb, name, sub);
-    card.addEventListener("click", () => selectCar(model));
-    carCards.set(model.id, card);
-    carSelect.append(card);
-  }
-  selectCar(selectedCar);
+  const garage = new GarageScreen(drawCarThumb, car => {
+    drawCarThumb(document.getElementById("my-car-thumb") as HTMLCanvasElement, car);
+    document.getElementById("my-car-name")!.textContent = car.name;
+    document.getElementById("my-car-blurb")!.textContent = car.blurb;
+  });
 
+  void preloadCarModels([garage.car.style, ...CARS.map(car => car.style)]);
+
+  // Newest first: the featured circuit leads the row.
   const lengths = new Map<string, string>();
-  for (const track of TRACKS) {
+  for (const track of [FEATURED_TRACK, ...TRACKS.filter(entry => entry !== FEATURED_TRACK)]) {
     // A coarse sampling is plenty for a 132 px thumbnail and keeps the picker instant.
     const path = new TrackPath(track, 600);
     lengths.set(track.id, (path.totalLength / 1000).toFixed(2));
@@ -179,7 +124,7 @@ async function bootstrap(): Promise<void> {
     name.textContent = track.name;
     const sub = document.createElement("span");
     sub.className = "track-sub";
-    sub.textContent = `${track.subtitle} · ${lengths.get(track.id)} km`;
+    sub.textContent = track.subtitle;
     card.append(name, sub);
     card.addEventListener("click", () => select(track, lengths.get(track.id)!));
     cards.set(track.id, card);
@@ -187,11 +132,19 @@ async function bootstrap(): Promise<void> {
   }
   select(selected, lengths.get(selected.id)!);
 
-  startButton.addEventListener("click", async () => {
+  async function race(): Promise<void> {
+    if (game) return;
+    garage.close();
     startButton.disabled = true;
     startScreen.classList.add("hidden");
     loadingScreen.classList.remove("hidden");
-    const game = new Game(canvas, uiRoot, selected, selectedCar);
+    game = new Game(canvas, uiRoot, selected, garage.car);
+    // The city's pictures are handed to the graphics card and let go, so they cannot be sent again.
+    canvas.addEventListener("webglcontextlost", () => {
+      game!.setPaused(true);
+      loadingLabel.textContent = "그래픽 장치가 멈췄습니다. 새로고침하면 메인 화면에서 다시 시작합니다.";
+      loadingScreen.classList.remove("hidden");
+    });
     if (import.meta.env.DEV) Object.assign(window, { __racing: game });
     try {
       await game.load((fraction, label) => {
@@ -206,7 +159,9 @@ async function bootstrap(): Promise<void> {
     loadingScreen.classList.add("hidden");
     canvas.focus();
     game.start();
-  });
+  }
+  startButton.addEventListener("click", race);
+  document.getElementById("garage-start")!.addEventListener("click", race);
 }
 
 bootstrap().catch((err) => {

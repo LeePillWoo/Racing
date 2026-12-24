@@ -54,15 +54,18 @@ export class RacingLine {
   private readonly tangents: THREE.Vector3[] = [];
   private readonly rights: THREE.Vector3[] = [];
   private readonly offsets: number[];
-  private readonly speeds: number[];
+  private speeds: number[];
   /** Range of the finished speed profile, for callers that want to talk in "slow corner" terms. */
-  readonly slowestSpeed: number;
-  readonly fastestSpeed: number;
+  slowestSpeed: number;
+  fastestSpeed: number;
+
+  private readonly options: RacingLineOptions;
 
   constructor(path: TrackPath, options: Partial<RacingLineOptions> = {}) {
     // How far the line may stray follows the road it is drawn on, so a narrower circuit gets a
     // correspondingly narrower line rather than one that hangs over the kerb.
     const opts = { ...DEFAULT_RACING_LINE_OPTIONS, maxOffset: path.halfWidth - 2.6, ...options };
+    this.options = opts;
     this.totalLength = path.totalLength;
     this.count = opts.sampleCount;
     this.spacing = this.totalLength / this.count;
@@ -94,6 +97,15 @@ export class RacingLine {
     this.speeds = this.buildSpeedProfile(opts);
     this.slowestSpeed = Math.min(...this.speeds);
     this.fastestSpeed = Math.max(...this.speeds);
+  }
+
+  /** The same path round the circuit with a speed plan of its own, for a car that grips or pulls differently. */
+  replanned(options: Partial<Pick<RacingLineOptions, "lateralG" | "accelMs2" | "maxSpeedMs">>): RacingLine {
+    const line: RacingLine = Object.assign(Object.create(RacingLine.prototype), this);
+    line.speeds = line.buildSpeedProfile({ ...this.options, ...options });
+    line.slowestSpeed = Math.min(...line.speeds);
+    line.fastestSpeed = Math.max(...line.speeds);
+    return line;
   }
 
   /**
