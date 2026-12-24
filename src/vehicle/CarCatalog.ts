@@ -39,7 +39,7 @@ export const CARS: CarModel[] = [
     paints: [{ body: "#e8452f", accent: "#f4efe2" }, { body: "#7fd6c8", accent: "#20303a" }, { body: "#f3f5f7", accent: "#d81f34" }],
   },
   {
-    id: "naru-97", name: "NARU 97", blurb: "팝업 램프를 단 90년대풍 쿠페", style: "naru", spec: { speed: 5, accel: 5, grip: 8, boost: 6 },
+    id: "naru-97", name: "NARU 97", blurb: "90년대풍 쿠페", style: "naru", spec: { speed: 5, accel: 5, grip: 8, boost: 6 },
     paint: { body: "#e9edf2", accent: "#d6263c" },
     paints: [{ body: "#c3182b", accent: "#15181d" }, { body: "#173a8f", accent: "#f0c14a" }, { body: "#6f2c91", accent: "#35d0f2" }],
   },
@@ -54,7 +54,7 @@ export const CARS: CarModel[] = [
     paints: [{ body: "#f1ede2", accent: "#d8462a" }, { body: "#2d6a45", accent: "#ffcf1f" }, { body: "#7a3b1d", accent: "#f0c98a" }],
   },
   {
-    id: "dolmen", name: "DOLMEN", blurb: "짐을 실은 정통 오프로더", style: "dolmen", spec: { speed: 4, accel: 5, grip: 7, boost: 8 },
+    id: "dolmen", name: "DOLMEN", blurb: "정통 오프로더", style: "dolmen", spec: { speed: 4, accel: 5, grip: 7, boost: 8 },
     paint: { body: "#7d8a4e", accent: "#f08a24" },
     paints: [{ body: "#c9b48a", accent: "#2b2f35" }, { body: "#e9ebe6", accent: "#c3182b" }, { body: "#3a4a5c", accent: "#ffcf1f" }],
   },

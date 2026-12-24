@@ -663,13 +663,13 @@ def scoop(part, shell, back, mouth, half, high, kind="paint", x=0.0, v=1.0, insi
         part.poly(flip(rows[0], 0.82, -0.03), inside)
 
 
-def windows(part, canopy, n, screen, rear, sides, pillar=0.56, header=0.53, back=0.58):
-    """Screen, back window and side glass. `screen` and `rear` are (foot, head) along f; `sides` are four-corner panels in (f, v)."""
+def windows(part, canopy, n, screen, rear, sides, pillar=0.56, header=0.53, back=0.58, rows=None):
+    """Screen, back window and side glass. `screen` and `rear` are (foot, head) along f; `sides` are four-corner panels in (f, v), `rows` high."""
     part.patch(canopy, [(screen[0], pillar), (screen[1], header), (screen[1] - 0.04, 1.0), (screen[0], 1.0)], "glass", 0.006, n(12), n(6))
     if rear:
         part.patch(canopy, [(rear[1], back), (rear[0], back + 0.03), (rear[0], 1.0), (rear[1] + 0.03, 1.0)], "glass", 0.006, n(12), n(6))
     for corners in sides:
-        part.patch(canopy, corners, "glass", 0.006, n(8), n(4))
+        part.patch(canopy, corners, "glass", 0.006, n(8), rows or n(4))
 
 
 def finish(d, n, body, trim, wells, front, rear, hub, inside=None, wheel_style="flat", trim_kind="accent", smooth=32):
@@ -849,10 +849,11 @@ def cabin(shell, canopy, n, eye, screen, cowl, dash="twin", bonnet=(-0.12, 0.05)
         # Roof lining, from just behind the glass to over the driver's head.
         part.grid([[(side * p[0], p[1] - 0.02, p[2]) for p in (canopy(f, lerp(0.48, 1, j / 8)) for j in range(9))]
                    for f in (head + 0.03, head - 0.05, lerp(head, back, 0.3), lerp(head, back, 0.65), back)], "carbon")
-    # Mirror on the header.
-    roof = canopy(head, 1.0)[1]
-    part.prism([(roof - 0.075, head + 0.055), (roof - 0.020, head + 0.040), (roof - 0.018, head + 0.060), (roof - 0.073, head + 0.075)], -0.115, 0.115, "carbon")
-    part.prism([(roof - 0.071, head + 0.0535), (roof - 0.024, head + 0.0400), (roof - 0.024, head + 0.042), (roof - 0.071, head + 0.056)], -0.108, 0.108, "chrome")
+    # Mirror on the header, unless the seat is so close under it that it would only be a blur.
+    if head - ef > 0.25:
+        roof = canopy(head, 1.0)[1]
+        part.prism([(roof - 0.075, head + 0.055), (roof - 0.020, head + 0.040), (roof - 0.018, head + 0.060), (roof - 0.073, head + 0.075)], -0.115, 0.115, "carbon")
+        part.prism([(roof - 0.071, head + 0.0535), (roof - 0.024, head + 0.0400), (roof - 0.024, head + 0.042), (roof - 0.071, head + 0.056)], -0.108, 0.108, "chrome")
     # Dash: a shelf from the foot of the glass that rolls over towards the driver.
     reach = lambda f: (canopy(min(f, foot), 0.12)[0] - 0.02) * width
     depth = max(0.16, cowl[1] - edge)
