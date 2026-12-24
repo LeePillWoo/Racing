@@ -103,10 +103,17 @@ export function buildStreets(city: CityPlanner): void {
   const kerb = barrierOffset(path), length = path.totalLength;
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)];
 
-  const clear = (plot: Plot, margin: number, water = false): boolean => {
+  // Every eighth sample of the centreline, a few metres apart: enough to rule most ground out cheaply.
+  const spine = path.getSamplePoints().filter((_, i) => i % 8 === 0), slack = length / spine.length;
+  const offRoad = (p: THREE.Vector3, reach: number): boolean => {
+    const far = (reach + slack) ** 2;
+    return spine.every(q => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 > far) || path.projectPoint(p).distance >= reach;
+  };
+
+  const clear = (plot: Plot, margin: number): boolean => {
     for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) {
       const p = plot.centre.clone().addScaledVector(plot.along, i * plot.w / 4).addScaledVector(plot.across, j * plot.d / 2);
-      if (path.projectPoint(p).distance < kerb + margin || (!water && wet(path, p, 3))) return false;
+      if (wet(path, p, 3) || !offRoad(p, kerb + margin)) return false;
     }
     return !plots.some(other => overlap(plot, other));
   };
@@ -309,7 +316,7 @@ export function buildSkyline(city: CityPlanner): void {
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)];
 
   const tower = (x: number, z: number, w: number, height: number, landmark: boolean): void => {
-    const turn = landmark ? 0 : rand() * Math.PI, along = new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn)), across = new THREE.Vector3(-along.z, 0, along.x);
+    const turn = landmark ? 0 : rand() * Math.PI, along = new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn)), across = new THREE.Vector3(along.z, 0, -along.x);
     const plot: Plot = { centre: new THREE.Vector3(x, 0, z), along, across, w, d: w };
     // Landmarks go exactly where the catalogue says; the rest only where there is room.
     if (!landmark && plots.some(other => overlap(plot, other))) return;

@@ -172,6 +172,15 @@ const NEON_NIGHT: Mood = {
   hills: "#0d0a1a",
 };
 
+/** The same night an hour later and nearer the sea: colder haze, deeper blacks. */
+const SEA_NIGHT: Mood = {
+  ...NEON_NIGHT,
+  skyBottom: "#0c1c30",
+  background: "#0a1626",
+  fog: { color: "#0b1a30", near: 60, far: 420 },
+  grade: { saturation: 1.18, contrast: 1.12, shadows: [0.88, 0.97, 1.12], highlights: [1.02, 1.01, 1.0], vignette: 0.34 },
+};
+
 export const TRACKS: TrackDef[] = [
   {
     id: "apex-gp",
@@ -305,6 +314,44 @@ export const TRACKS: TrackDef[] = [
       balloons: 0,
       pitBuilding: null,
       banner: "NEON DISTRICT",
+    },
+  },
+  {
+    id: "harbor-skyway",
+    name: "HARBOR SKYWAY",
+    subtitle: "마천루와 바다 위 고속 구간",
+    blurb: "마천루 사이 긴 직선으로 출발해 골목 상점가와 지하차도를 지나 바다 위 다리를 전속력으로 건넙니다.",
+    laps: 2,
+    halfWidth: 8.5,
+    crossover: false,
+    scenery: "city",
+    grid: 8,
+    city: {
+      districts: [
+        { from: 0, kind: "downtown" }, { from: 0.2, kind: "market" }, { from: 0.4, kind: "viaduct" },
+        { from: 0.485, kind: "tunnel" }, { from: 0.61, kind: "harbour" }, { from: 0.885, kind: "downtown" },
+      ],
+      water: { nx: 0, nz: -1, reach: 175 },
+      railway: [[-620, 292], [420, 236]],
+      landmarks: [[24, 640, 280], [-150, 60, 300], [-520, 300, 220], [-170, -540, 250], [-470, -470, 210], [130, -430, 190]],
+    },
+    controlPoints: [
+      [0, 0], [0, 110], [0, 220], [-4, 330], [-46, 412], [-130, 450], [-222, 436], [-284, 372],
+      [-296, 286], [-262, 204], [-256, 122], [-296, 48], [-346, -26], [-362, -112], [-338, -198],
+      [-272, -258], [-182, -276], [-92, -258], [-28, -196], [-2, -104],
+    ],
+    theme: {
+      ...SEA_NIGHT,
+      terrain: "sand",
+      patches: [],
+      kerb: ["#20222e", "#3a3d4d"],
+      centerLine: false,
+      catchFence: false,
+      trees: 0,
+      grandstands: [],
+      balloons: 0,
+      pitBuilding: null,
+      banner: "HARBOR SKYWAY",
     },
   },
 ];

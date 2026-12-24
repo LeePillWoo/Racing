@@ -67,6 +67,15 @@ for (const def of TRACKS.filter(track => track.scenery === "city")) {
     }
   });
 
+  check(def.id + ": lettering runs to the reader's right", () => {
+    for (const pile of piles) if (["sign", "screen", "shop", "farSign"].includes(pile.kind)) for (let q = 0; q < pile.position.length / 12; q++) {
+      const at = k => new THREE.Vector3().fromArray(pile.position, q * 12 + k * 3), normal = new THREE.Vector3().fromArray(pile.normal, q * 12);
+      const readersRight = normal.clone().negate().cross(new THREE.Vector3(0, 1, 0));
+      assert.ok(at(1).sub(at(0)).dot(readersRight) > 0, `${pile.kind}:${pile.chunk} has a sign written backwards`);
+      assert.ok(pile.uv[q * 8 + 2] > pile.uv[q * 8], "the picture itself must not be flipped");
+    }
+  });
+
   check(def.id + ": stays inside the geometry budget", () => {
     // Drawn twice a frame, once for the wet road. The reference laptop's graphics are integrated.
     assert.ok(city.batch.triangles < 190000, "triangles: " + city.batch.triangles);

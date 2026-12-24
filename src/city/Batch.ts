@@ -71,11 +71,23 @@ export class Batch {
     if (cell) cell.push({ at, color }); else this.lights.set(key, [{ at, color }]);
   }
 
+  private readonly around = new Map<number, { at: THREE.Vector3; color: THREE.Color }[]>();
+  /** The lights in a cell and the eight round it, put together once: walls ask for the same ones over and over. */
+  private nearby(cx: number, cz: number): { at: THREE.Vector3; color: THREE.Color }[] {
+    const key = cx * 4096 + cz;
+    let list = this.around.get(key);
+    if (!list) {
+      list = [];
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) list.push(...this.lights.get((cx + i) + "," + (cz + j)) ?? []);
+      this.around.set(key, list);
+    }
+    return list;
+  }
+
   /** Light arriving at a point from every registered source within reach. */
   private gather(x: number, y: number, z: number, nx: number, ny: number, nz: number, out: THREE.Color): THREE.Color {
     out.setRGB(0, 0, 0);
-    const cx = Math.floor(x / LIGHT_REACH), cz = Math.floor(z / LIGHT_REACH);
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const { at, color } of this.lights.get((cx + i) + "," + (cz + j)) ?? []) {
+    for (const { at, color } of this.nearby(Math.floor(x / LIGHT_REACH), Math.floor(z / LIGHT_REACH))) {
       const dx = at.x - x, dy = at.y - y, dz = at.z - z, d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > LIGHT_REACH * LIGHT_REACH) continue;
       const d = Math.sqrt(d2) + 0.01, facing = Math.max(0, (dx * nx + dy * ny + dz * nz) / d * 0.75 + 0.25);
