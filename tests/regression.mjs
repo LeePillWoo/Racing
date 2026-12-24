@@ -28,8 +28,10 @@ const { loadRapier, PhysicsWorld } = await import("../src/physics/PhysicsWorld.t
 const { Vehicle } = await import("../src/vehicle/Vehicle.ts");
 // Every Vehicle builds its shell from the car models, so they have to be in before the first one.
 const { loadCarModels } = await import("../src/vehicle/CarMesh.ts");
-const carModels = readFileSync(new URL("../public/models/cars.glb", import.meta.url));
-await loadCarModels(carModels.buffer.slice(carModels.byteOffset, carModels.byteOffset + carModels.byteLength));
+await loadCarModels(["cars.glb", "cars/noctis.glb"].map(name => {
+  const file = readFileSync(new URL("../public/models/" + name, import.meta.url));
+  return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
+}));
 const { engineTorqueNm, Drivetrain, DEFAULT_DRIVETRAIN } = await import("../src/vehicle/Drivetrain.ts");
 const TOP_GEAR = DEFAULT_DRIVETRAIN.forwardRatios.length;
 const path = new TrackPath();
@@ -925,11 +927,11 @@ check("every car in the garage builds its own shell, with front and rear pieces 
     if (previous === undefined) trianglesByStyle.set(model.style, triangles);
     else assert.equal(triangles, previous, model.id + " should build the same shell as its stablemate");
   }
-  assert.equal(trianglesByStyle.size, 4, "the garage should cover every shell");
+  assert.equal(trianglesByStyle.size, 5, "the garage should cover every shell");
   for (const triangles of trianglesByStyle.values()) {
     assert.ok(triangles > 5000, "shells should carry real detail, got " + triangles + " triangles");
   }
-  assert.equal(new Set(trianglesByStyle.values()).size, 4, "each shell must really be a different model");
+  assert.equal(new Set(trianglesByStyle.values()).size, 5, "each shell must really be a different model");
   console.log(JSON.stringify({ shellTriangles: Object.fromEntries(trianglesByStyle) }));
 });
 
@@ -957,6 +959,61 @@ check("sprayed panels are lacquered and glossy while rubber and carbon stay matt
   const polished = all.filter(m => m.metalness >= 0.9 && m.roughness <= 0.3);
   assert.ok(polished.length >= 2, "chrome and glass should both be polished metal, found " + polished.length);
   console.log(JSON.stringify({ materials: all.length, matte: matte.length, polished: polished.length }));
+});
+
+check("the driver's view swaps the outer body for a cockpit, and the way back is clean", () => {
+  const car = CARS.find(model => model.style === "noctis");
+  const world = new PhysicsWorld(rapier), scene = new THREE.Scene();
+  const vehicle = new Vehicle(rapier, world.world, scene, new THREE.Vector3(0, 1, 0), 0, car.paint.body, DEFAULT_VEHICLE_CONFIG, car);
+  const { root, cockpit, steering, eyes, frontWing } = vehicle.meshes;
+  assert.ok(cockpit && steering, "the shell must bring its own cockpit and steering wheel");
+  // Only what can actually be seen: a hidden parent hides its children, and a part scaled to nothing is gone.
+  const drawn = () => { let n = 0; root.traverseVisible(o => { if (o.isMesh && o.getWorldScale(new THREE.Vector3()).x > 0.01) n++; }); return n; };
+  root.updateMatrixWorld(true);
+  const outside = drawn();
+  assert.equal(cockpit.visible, false, "nobody outside pays for the cockpit");
+  vehicle.setInside(true); root.updateMatrixWorld(true);
+  let cockpitMeshes = 0; cockpit.traverse(o => { if (o.isMesh) cockpitMeshes++; });
+  assert.equal(drawn(), cockpitMeshes, "from the seat only the cockpit may be drawn");
+  // Nothing modelled may stand between the driver's eye and the road ahead.
+  const ray = new THREE.Raycaster(eyes.driver.clone(), new THREE.Vector3(0, -0.055, 1).normalize(), 0, 6);
+  assert.equal(ray.intersectObject(cockpit, true).length, 0, "the driver has to see out");
+  vehicle.setInside(false); root.updateMatrixWorld(true);
+  assert.equal(drawn(), outside); assert.equal(frontWing.scale.x, 1);
+  // The version rivals wear is the same car for less.
+  const triangles = group => { let n = 0; group.traverse(o => { if (o.isMesh) n += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; }); return n; };
+  const light = buildCarMesh(DEFAULT_VEHICLE_CONFIG, car.paint, car.style, true).root;
+  assert.ok(triangles(light) < triangles(buildCarMesh(DEFAULT_VEHICLE_CONFIG, car.paint, car.style).root) * 0.5, "the light model must be light");
+  world.world.free();
+});
+
+const { VIEWS, nextView } = await import("../src/camera/Views.ts");
+const { ChaseCamera } = await import("../src/camera/ChaseCamera.ts");
+const { QUALITIES } = await import("../src/core/Quality.ts");
+check("the view key steps through every camera and back, and each one looks down the road", () => {
+  const seen = new Set();
+  let view = VIEWS[0].id;
+  for (let i = 0; i < VIEWS.length; i++) { seen.add(view); view = nextView(view); }
+  assert.equal(seen.size, VIEWS.length); assert.equal(view, VIEWS[0].id);
+  const world = new PhysicsWorld(rapier);
+  for (const model of [CARS[0], CARS.find(car => car.style === "noctis")]) for (const { id } of VIEWS) {
+    const vehicle = new Vehicle(rapier, world.world, new THREE.Scene(), new THREE.Vector3(0, 1, 0), 0, "#fff", DEFAULT_VEHICLE_CONFIG, model);
+    vehicle.syncVisuals();
+    const lens = new THREE.PerspectiveCamera(56, 16 / 9), camera = new ChaseCamera(lens, id);
+    camera.snapTo(vehicle);
+    for (let i = 0; i < 30; i++) camera.update(1 / 60, vehicle);
+    const look = lens.getWorldDirection(new THREE.Vector3());
+    assert.ok(look.z > 0.9 && Math.abs(look.x) < 0.05, `${model.id} ${id} must face forwards: ${look.toArray()}`);
+    assert.ok(lens.position.y > 0.3, `${model.id} ${id} camera is in the road: ${lens.position.y}`);
+  }
+  world.world.free();
+});
+check("each picture setting costs no less than the one below it", () => {
+  const { low, medium, high } = QUALITIES;
+  for (const key of ["renderScale", "samples", "bloomScale", "reflectionScale", "streakTaps", "raindrops"]) {
+    assert.ok(low[key] <= medium[key] && medium[key] <= high[key], key + " runs backwards");
+  }
+  assert.ok(low.reflectionScale > 0, "the wet road is the point of the city; every setting reflects");
 });
 
 const { Debris } = await import("../src/vfx/Debris.ts");

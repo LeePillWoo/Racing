@@ -8,9 +8,13 @@ import { buildGroundCollider } from "../track/TrackColliders";
 import { Vehicle } from "../vehicle/Vehicle";
 import { InputManager } from "./InputManager";
 import { DEFAULT_VEHICLE_CONFIG } from "../vehicle/VehicleConfig";
-import { CARS, CarModel, DEFAULT_CAR } from "../vehicle/CarCatalog";
+import { CARS, CarModel, DEFAULT_CAR, FEATURED_CAR } from "../vehicle/CarCatalog";
 import { loadCarModels } from "../vehicle/CarMesh";
 import { ChaseCamera } from "../camera/ChaseCamera";
+import { ViewId, loadView, nextView, saveView } from "../camera/Views";
+import { buildNeonCity } from "../city/NeonCity";
+import { REFLECTED } from "../city/WetRoad";
+import { Quality, loadQuality } from "./Quality";
 import { RaceManager, Racer } from "../race/RaceManager";
 import { AIController, randomAIPersonality } from "../ai/AIController";
 import { RacingLine } from "../ai/RacingLine";
@@ -24,6 +28,8 @@ import { createSoftDotTexture } from "../utils/Textures";
 const AI_NAMES = ["FALCON", "VIPER", "SCORPION", "MIRAGE", "COMET", "NOVA", "ATLAS", "BLAZE", "ORION", "VERTEX", "PULSE"];
 const AI_COLORS = ["#e34259", "#00a893", "#fdac35", "#8b35dd", "#b0d52c", "#32bfe5", "#ff6b40", "#d63eb0", "#22ac63", "#792bd9", "#a5d829"];
 const PLAYER_COLOR = "#145acb";
+/** Light-line colours dealt round the rivals in the city, where they all drive the new shell. */
+const RIVAL_LIGHTS = ["#ff2d95", "#19e3ff", "#ffb020", "#8b5cff", "#2bffb4", "#ff4b3e", "#e5f34b"];
 
 export class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -49,27 +55,34 @@ export class Game {
   private playerRacer!: Racer;
   private aiEntries: { vehicle: Vehicle; racer: Racer; controller: AIController }[] = [];
   private lastFrameTime = 0;
+  /** Seconds of picture shown, which stops with the pause screen. */
+  private clock = 0;
   private fpsAccumTime = 0;
   private fpsAccumFrames = 0;
   private started = false;
   private paused = false;
   private countdown = 3.5;
   private raceFinishedShown = false;
+  private view: ViewId = loadView();
+  private readonly city: boolean;
   private readonly countdownEl = document.getElementById("countdown")!;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly uiRoot: HTMLElement,
               private readonly track: TrackDef = DEFAULT_TRACK,
-              private readonly car: CarModel = DEFAULT_CAR) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+              private readonly car: CarModel = DEFAULT_CAR,
+              private readonly quality: Quality = loadQuality()) {
+    this.city = track.scenery === "city";
+    // No antialiasing on the canvas itself: with the post chain on, only finished pictures land there.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * quality.renderScale);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.info.autoReset = false;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = quality.shadows && !this.city;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 2200);
-    this.chaseCamera = new ChaseCamera(this.camera);
-    this.postFX = new PostProcessing(this.renderer, this.scene, this.camera, window.innerWidth, window.innerHeight);
+    this.chaseCamera = new ChaseCamera(this.camera, this.view);
+    this.postFX = new PostProcessing(this.renderer, this.scene, this.camera, quality, track.scenery ?? "circuit");
     window.addEventListener("resize", this.onResize);
     window.addEventListener("keydown", (e) => { if (e.code === "Escape" && !e.repeat) this.setPaused(!this.paused); });
     window.addEventListener("blur", () => this.setPaused(true));
@@ -77,6 +90,7 @@ export class Game {
     document.getElementById("resume-button")!.addEventListener("click", () => this.setPaused(false));
     document.getElementById("pause-button")!.addEventListener("click", () => this.setPaused(true));
     document.getElementById("menu-button")!.addEventListener("click", () => location.reload());
+    document.getElementById("view-button")!.addEventListener("click", () => this.setView(nextView(this.view)));
     document.getElementById("reset-button")!.addEventListener("click", () => {
       if (this.started && !this.paused && !this.raceFinishedShown) this.resetPlayer();
     });
@@ -97,35 +111,42 @@ export class Game {
     onProgress(0.25, `${this.track.name} 서킷 생성 중`);
     this.path = new TrackPath(this.track);
     this.racingLine = new RacingLine(this.path);
-    this.scene.add(buildRoadMesh(this.path));
+    if (!this.city) this.scene.add(buildRoadMesh(this.path));
     this.scene.add(this.skidMarks.mesh);
     this.scene.add(this.tireSmoke.points);
     this.scene.add(this.debris.group);
     buildGroundCollider(rapier, this.physics.world, this.path);
-    onProgress(0.45, "관중석과 서킷 환경 구성 중");
-    this.environment = await buildEnvironment(this.scene, this.path, this.renderer);
+    onProgress(0.45, this.city ? "빌딩과 네온사인 켜는 중" : "관중석과 서킷 환경 구성 중");
+    this.environment = this.city
+      ? await buildNeonCity(this.scene, this.path, this.renderer, this.quality)
+      : await buildEnvironment(this.scene, this.path, this.renderer);
+    if (this.city) this.tireSmoke.setTint("#5d6484");
     this.postFX.setGrade(this.track.theme.grade);
-    onProgress(0.65, "12대의 차량 준비 중");
+    onProgress(0.65, `${this.track.grid ?? 12}대의 차량 준비 중`);
     await loadCarModels();
     const OPPONENT_SHELLS = CARS.filter(model => model.id !== this.car.id);
-    const grid = this.buildStartGrid(12);
-    const playerSlot = grid[11];
+    const field = this.track.grid ?? 12;
+    const grid = this.buildStartGrid(field);
+    const playerSlot = grid[field - 1];
     this.playerVehicle = new Vehicle(rapier, this.physics.world, this.scene, playerSlot.position, playerSlot.yawRad,
       this.car.paint.body, DEFAULT_VEHICLE_CONFIG, this.car);
     this.raceManager = new RaceManager(this.path, this.track.laps);
     this.playerRacer = this.raceManager.addRacer("player", "YOU", true, this.playerVehicle, PLAYER_COLOR);
-    for (let i = 0; i < AI_NAMES.length; i++) {
+    for (let i = 0; i < field - 1; i++) {
       const slot = grid[i], color = AI_COLORS[i];
       // Deal the shells round-robin, skipping the one the player took, so the grid is a mixed
       // field rather than twelve copies of the same car in different colours.
-      const shell = OPPONENT_SHELLS[i % OPPONENT_SHELLS.length];
+      // The city has only the new shell so far, told apart by paint and light lines.
+      const shell = this.city ? { ...FEATURED_CAR, paint: { body: color, accent: RIVAL_LIGHTS[i % RIVAL_LIGHTS.length] } }
+        : OPPONENT_SHELLS[i % OPPONENT_SHELLS.length];
       const vehicle = new Vehicle(rapier, this.physics.world, this.scene, slot.position, slot.yawRad,
-        color, DEFAULT_VEHICLE_CONFIG, shell);
+        color, DEFAULT_VEHICLE_CONFIG, shell, !this.quality.detailedRivals);
       const racer = this.raceManager.addRacer("ai-" + i, AI_NAMES[i], false, vehicle, color);
       const controller = new AIController(this.path, this.racingLine, racer, randomAIPersonality(i + 1),
         this.raceManager.racers, r => this.raceManager.resetRacerToTrack(r));
       this.aiEntries.push({ vehicle, racer, controller });
     }
+    if (this.city) for (const vehicle of this.vehicles) this.dressForNight(vehicle);
     // Settle suspension before showing the grid; no race time elapses here.
     const idle = { throttle: 0, brake: 0, steer: 0, handbrake: true, boost: false, resetRequested: false, cameraToggleRequested: false };
     for (let i = 0; i < 100; i++) this.physics.step(1 / 120, dt => {
@@ -138,12 +159,35 @@ export class Game {
     onProgress(0.9, "출발 준비");
     this.hud = new HUD(this.uiRoot, this.path);
     this.updateHUD(0);
-    this.chaseCamera.snapTo(this.playerVehicle);
+    this.setView(this.view);
     this.environment.followSun(this.playerVehicle.position());
     onProgress(1, "READY TO RACE");
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.loop);
   }
+
+  private get vehicles(): Vehicle[] {
+    return [this.playerVehicle, ...this.aiEntries.map(entry => entry.vehicle)];
+  }
+
+  /** Lamps on, and into the wet road's reflection: the whole car, or just its lights to save time. */
+  private dressForNight(vehicle: Vehicle): void {
+    vehicle.setNightLights();
+    vehicle.meshes.root.traverse(node => {
+      const lit = node instanceof THREE.Mesh && node.material.emissiveIntensity > 0 && node.material.emissive?.getHex() > 0;
+      if (this.quality.reflectCars || lit) node.layers.enable(REFLECTED);
+    });
+  }
+
+  private setView(view: ViewId): void {
+    this.view = view;
+    saveView(view);
+    this.chaseCamera.setView(view, this.playerVehicle);
+    // The menu and the pause screen both show the current choice and may be changed from either.
+    window.dispatchEvent(new CustomEvent("viewchange", { detail: view }));
+  }
+
+  chooseView(view: ViewId): void { this.setView(view); }
 
   private buildStartGrid(count: number): { position: THREE.Vector3; yawRad: number }[] {
     return Array.from({ length: count }, (_, i) => {
@@ -197,14 +241,16 @@ export class Game {
     }
     if (!this.paused) this.environment.update(dt, now / 1000);
     this.renderer.info.reset();
-    this.postFX.render();
+    this.environment.beforeRender?.({ camera: this.camera, player: this.playerVehicle, cars: this.vehicles,
+      dt: this.paused ? 0 : dt, elapsed: this.clock += this.paused ? 0 : dt });
+    this.postFX.render(this.started && !this.paused ? this.chaseCamera.blur : 0);
     requestAnimationFrame(this.loop);
   };
 
   private tick(dt: number): void {
     const playerInput = this.input.sample();
     if (playerInput.resetRequested) this.resetPlayer();
-    if (playerInput.cameraToggleRequested) this.chaseCamera.toggleFarView();
+    if (playerInput.cameraToggleRequested) this.setView(nextView(this.view));
     const aiInputs = this.aiEntries.map(entry => entry.controller.sample(dt));
     const simulatedDt = this.physics.step(dt, stepDt => {
       this.playerVehicle.physicsStep(stepDt, playerInput);
@@ -229,7 +275,7 @@ export class Game {
 
   /** Moves parts that have just come off any car onto the debris pile, and ages what is there. */
   private collectDebris(dt: number): void {
-    for (const vehicle of [this.playerVehicle, ...this.aiEntries.map(entry => entry.vehicle)]) {
+    for (const vehicle of this.vehicles) {
       for (const broken of vehicle.consumeBrokenParts()) {
         this.debris.spawn(broken.object, vehicle.linearVelocity(), ++this.debrisSeed);
       }
@@ -249,9 +295,13 @@ export class Game {
     if (puffReady) this.smokeCooldown = 0.022;
 
     let emitter = 0;
-    for (const vehicle of [this.playerVehicle, ...this.aiEntries.map(entry => entry.vehicle)]) {
+    for (const vehicle of this.vehicles) {
+      // On the wet, a rival at speed drags a plume of spray. Not the player: it would only ever
+      // blow into their own camera.
+      const spray = this.city && puffReady && vehicle !== this.playerVehicle && vehicle.telemetry.speedKmh > 60;
       for (const wheel of vehicle.wheelContacts) {
         const key = emitter++;
+        if (spray && wheel.isRear && wheel.grounded && Math.random() < 0.45) this.tireSmoke.spawn(wheel.x, wheel.y, wheel.z, 0.25);
         if (!wheel.grounded || wheel.slipDeg < SLIP_START) { this.skidMarks.breakTrail(key); continue; }
         const strength = Math.min(1, (wheel.slipDeg - SLIP_START) / (SLIP_FULL - SLIP_START));
         this.skidMarks.emit(key, wheel.x, wheel.z, 0.22, strength);

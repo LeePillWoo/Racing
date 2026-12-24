@@ -1,9 +1,11 @@
 import "./style.css";
 import { Game } from "./core/Game";
-import { TRACKS, TrackDef } from "./track/TrackCatalog";
+import { FEATURED_TRACK, TRACKS, TrackDef } from "./track/TrackCatalog";
 import { TrackPath } from "./track/TrackPath";
-import { CARS, CarModel } from "./vehicle/CarCatalog";
+import { CARS, CarModel, FEATURED_CAR } from "./vehicle/CarCatalog";
 import type { CarStyle } from "./vehicle/CarMesh";
+import { QUALITIES, QualityId, loadQuality, saveQuality } from "./core/Quality";
+import { VIEWS, ViewId, loadView, saveView } from "./camera/Views";
 
 /** Draws a circuit's outline into a card-sized canvas, so the picker shows the actual layout. */
 function drawThumb(canvas: HTMLCanvasElement, path: TrackPath): void {
@@ -79,6 +81,18 @@ function drawCarThumb(canvas: HTMLCanvasElement, model: CarModel): void {
       plate(10, 15, 5, 13, body, 2);
       plate(118, 44, 12, 4, accent, 2);
     },
+    noctis: () => {
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.moveTo(6, 44); ctx.lineTo(5, 29); ctx.quadraticCurveTo(24, 25, 34, 26); ctx.quadraticCurveTo(52, 13, 66, 13);
+      ctx.quadraticCurveTo(80, 14, 92, 26); ctx.quadraticCurveTo(114, 26, 127, 39); ctx.lineTo(126, 46); ctx.lineTo(8, 46);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#0b1018";
+      ctx.beginPath(); ctx.moveTo(46, 25); ctx.quadraticCurveTo(56, 17, 66, 16.5); ctx.quadraticCurveTo(77, 17, 87, 26); ctx.closePath(); ctx.fill();
+      plate(3, 15, 22, 3, "#0b1018", 1); plate(12, 17, 3, 9, "#0b1018", 1);   // wing on its necks
+      plate(4, 30, 7, 3, "#ff2440", 1); plate(116, 36, 9, 2, "#f2fbff", 1);   // lamps
+      plate(42, 42, 48, 1.6, accent, 1);                                       // light line
+    },
     muscle: () => {
       plate(10, 26, 116, 19, body, 4);
       plate(36, 10, 56, 18, body, 5);
@@ -109,8 +123,9 @@ async function bootstrap(): Promise<void> {
   const brandTrack = document.getElementById("brand-track")!;
   const carSelect = document.getElementById("car-select")!;
 
-  let selected: TrackDef = TRACKS[0];
-  let selectedCar: CarModel = CARS[0];
+  let selected: TrackDef = FEATURED_TRACK;
+  let selectedCar: CarModel = FEATURED_CAR;
+  let game: Game | undefined;
   const cards = new Map<string, HTMLButtonElement>();
   const carCards = new Map<string, HTMLButtonElement>();
 
@@ -124,9 +139,9 @@ async function bootstrap(): Promise<void> {
     blurb.textContent = track.blurb;
     brandTrack.textContent = track.subtitle;
     raceSpecs.innerHTML =
-      `<div><b>12</b><span>DRIVERS</span></div>` +
-      `<div><b>${String(track.laps).padStart(2, "0")}</b><span>LAPS</span></div>` +
-      `<div><b>${lengthKm}</b><span>KM / LAP</span></div>`;
+      `<div><b>${track.grid ?? 12}</b><span>대 출전</span></div>` +
+      `<div><b>${track.laps}</b><span>바퀴</span></div>` +
+      `<div><b>${lengthKm}</b><span>km 한 바퀴</span></div>`;
   }
 
   function selectCar(model: CarModel): void {
@@ -138,7 +153,31 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  for (const model of CARS) {
+  /** A row of exclusive choices. Every group with the same name stays in step with the others. */
+  function segmented<T extends string>(group: string, options: { id: T; label: string }[], current: T, choose: (id: T) => void): (id: T) => void {
+    const buttons: { id: T; button: HTMLButtonElement }[] = [];
+    const mark = (id: T): void => buttons.forEach(entry => entry.button.setAttribute("aria-checked", String(entry.id === id)));
+    document.querySelectorAll<HTMLElement>(`[data-group="${group}"]`).forEach(root => {
+      for (const { id, label } of options) {
+        const button = document.createElement("button");
+        button.type = "button"; button.textContent = label; button.dataset.value = id;
+        button.setAttribute("role", "radio");
+        button.addEventListener("click", () => { mark(id); choose(id); });
+        buttons.push({ id, button }); root.append(button);
+      }
+    });
+    mark(current);
+    return mark;
+  }
+  segmented<QualityId>("quality", Object.values(QUALITIES), loadQuality().id, saveQuality);
+  const markView = segmented<ViewId>("view", VIEWS, loadView(), id => { if (game) game.chooseView(id); else saveView(id); });
+  const viewName = document.getElementById("view-name")!;
+  const showView = (id: ViewId): void => { markView(id); viewName.textContent = VIEWS.find(view => view.id === id)!.label; };
+  showView(loadView());
+  window.addEventListener("viewchange", event => showView((event as CustomEvent<ViewId>).detail));
+
+  // Newest first: the featured car and circuit lead their rows.
+  for (const model of [FEATURED_CAR, ...CARS.filter(car => car !== FEATURED_CAR)]) {
     const card = document.createElement("button");
     card.type = "button";
     card.className = "car-card";
@@ -161,7 +200,7 @@ async function bootstrap(): Promise<void> {
   selectCar(selectedCar);
 
   const lengths = new Map<string, string>();
-  for (const track of TRACKS) {
+  for (const track of [FEATURED_TRACK, ...TRACKS.filter(entry => entry !== FEATURED_TRACK)]) {
     // A coarse sampling is plenty for a 132 px thumbnail and keeps the picker instant.
     const path = new TrackPath(track, 600);
     lengths.set(track.id, (path.totalLength / 1000).toFixed(2));
@@ -191,7 +230,7 @@ async function bootstrap(): Promise<void> {
     startButton.disabled = true;
     startScreen.classList.add("hidden");
     loadingScreen.classList.remove("hidden");
-    const game = new Game(canvas, uiRoot, selected, selectedCar);
+    game = new Game(canvas, uiRoot, selected, selectedCar);
     if (import.meta.env.DEV) Object.assign(window, { __racing: game });
     try {
       await game.load((fraction, label) => {

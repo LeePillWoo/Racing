@@ -1,20 +1,11 @@
-import { existsSync, readFileSync, readdirSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
-let pw;
-try { pw = await import("playwright"); } catch {
-  const links = join(process.env.LOCALAPPDATA, "ms-playwright", ".links");
-  for (const name of readdirSync(links)) {
-    const modulePath = join(readFileSync(join(links, name), "utf8").trim(), "index.mjs");
-    if (existsSync(modulePath)) { pw = await import(pathToFileURL(modulePath).href); break; }
-  }
-}
-assert.ok(pw, "Install Playwright or provide the existing local browser tooling.");
+import { chromium } from "playwright-core";
+const BASE = process.env.GAME_URL ?? "http://127.0.0.1:5173/";
 mkdirSync("artifacts", { recursive: true });
 // Headless Chromium renders in software unless asked not to, and at one frame a second the
 // countdown alone outlasts the timeouts below. These flags put it on the real GPU when there is one.
-const browser = await pw.chromium.launch({ headless: true, args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
+const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [], warnings = [];
 page.on("pageerror", error => errors.push(error.message));
@@ -23,12 +14,14 @@ page.on("console", message => {
   if (message.type() === "warning") warnings.push(message.text());
 });
 try {
-  await page.goto("http://127.0.0.1:5173/");
+  await page.goto(BASE);
   await page.locator("#start-button").waitFor({ state: "visible", timeout: 60000 });
   await page.waitForTimeout(600);
-  assert.equal(await page.locator(".track-card").count(), 3, "the grid should offer three circuits");
+  assert.equal(await page.locator(".track-card").count(), 4, "the grid should offer four circuits");
   assert.equal(await page.locator(".track-card.selected").count(), 1);
-  assert.equal(await page.locator(".car-card").count(), 8, "the garage should offer eight cars");
+  assert.equal(await page.locator(".car-card").count(), 9, "the garage should offer nine cars");
+  assert.equal(await page.locator(".track-card").first().getAttribute("data-track"), "neon-district", "the new circuit leads");
+  await page.locator('.track-card[data-track="apex-gp"]').click();
   assert.equal(await page.locator(".car-card.selected").count(), 1);
   await page.locator('.car-card[data-car="hornet-v8"]').click();
   assert.equal(await page.locator('.car-card[data-car="hornet-v8"]').getAttribute("aria-checked"), "true");
@@ -190,7 +183,7 @@ try {
   const mobileContext = await browser.newContext({ viewport: { width: 640, height: 1138 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   const mobile = await mobileContext.newPage();
   mobile.on("pageerror", error => errors.push(error.message));
-  await mobile.goto("http://127.0.0.1:5173/");
+  await mobile.goto(BASE);
   await mobile.locator("#start-button").waitFor({ state: "visible", timeout: 60000 });
   await mobile.locator("#start-button").tap();
   await mobile.locator(".touch-controls").waitFor({ state: "visible" });
@@ -272,7 +265,7 @@ try {
     const tour = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     tour.on("pageerror", error => errors.push(id + ": " + error.message));
     tour.on("console", message => { if (message.type() === "error") errors.push(id + ": " + message.text()); });
-    await tour.goto("http://127.0.0.1:5173/");
+    await tour.goto(BASE);
     await tour.locator(`.track-card[data-track="${id}"]`).click();
     await tour.locator("#start-button").click();
     await tour.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
@@ -299,7 +292,7 @@ try {
   // The pause screen has to offer a way back out of the race.
   const menuPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   menuPage.on("pageerror", error => errors.push("menu: " + error.message));
-  await menuPage.goto("http://127.0.0.1:5173/");
+  await menuPage.goto(BASE);
   await menuPage.locator("#start-button").click();
   await menuPage.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
   await menuPage.locator("#pause-button").click();
@@ -307,7 +300,7 @@ try {
   await menuPage.locator("#menu-button").click();
   // The start screen is static markup, so wait for the cards the script builds rather than the button.
   await menuPage.locator(".track-card").first().waitFor({ state: "visible", timeout: 30000 });
-  assert.equal(await menuPage.locator(".track-card").count(), 3, "leaving a race must land back on the track picker");
+  assert.equal(await menuPage.locator(".track-card").count(), 4, "leaving a race must land back on the track picker");
   assert.ok(await menuPage.locator("#start-button").isVisible());
   await menuPage.close();
 

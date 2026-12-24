@@ -5,10 +5,27 @@ import { barrierOffset } from "./RoadMesh";
 import { CROWD_PALETTE, dressTrackside, instances, loadTrackside, pose, prop } from "./Trackside";
 import { createGrassTexture, createSandTexture, createWaterNoiseTexture, createAsphaltTexture } from "../utils/Textures";
 
+/** What a scene needs to know about the race to draw one frame. */
+export interface ViewContext {
+  camera: THREE.PerspectiveCamera;
+  player: SceneCar;
+  cars: readonly SceneCar[];
+  dt: number;
+  elapsed: number;
+}
+
+export interface SceneCar {
+  position(): THREE.Vector3;
+  forwardVector(): THREE.Vector3;
+  /** Colour of the light the car throws on the road under it. */
+  glow: THREE.ColorRepresentation;
+}
+
 export interface EnvironmentHandles {
-  sunLight: THREE.DirectionalLight;
   update(dt: number, elapsed: number): void;
   followSun(target: THREE.Vector3): void;
+  /** Runs after the camera has settled and before the frame is drawn. */
+  beforeRender?(view: ViewContext): void;
 }
 
 /** Unit vector towards the sun. Shared by the sky, the light and the reflection probe, which all have to agree. */
@@ -364,7 +381,6 @@ export async function buildEnvironment(scene: THREE.Scene, path: TrackPath, rend
   // shadow-map texel covers metres of ground, and the whole road crawls with acne.
   const offset = sunDirection(theme.sun, 12).multiplyScalar(110);
   return {
-    sunLight,
     update(dt, elapsed) {
       (sky.material as THREE.ShaderMaterial).uniforms.time.value += dt * 0.018;
       balloons.forEach((balloon, i) => { balloon.rotation.y = elapsed * 0.025 + i; });

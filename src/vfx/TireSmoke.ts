@@ -77,6 +77,11 @@ export class TireSmoke {
     this.points.name = "tire-smoke";
   }
 
+  /** Puff colour: pale by day, spray lit by the street at night. */
+  setTint(color: THREE.ColorRepresentation): void {
+    (this.points.material as THREE.ShaderMaterial).uniforms.tint.value.set(color);
+  }
+
   /** @param strength 0..1, scaling how big and long-lived the puff is. */
   spawn(x: number, y: number, z: number, strength: number): void {
     const i = this.next;

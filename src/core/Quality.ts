@@ -1,0 +1,59 @@
+/**
+ * The three picture settings. Everything that trades looks for frame rate reads from here, so a
+ * new effect gets a row in this table rather than a check of its own somewhere in the renderer.
+ * Measured frame rates for each are in CLAUDE.md.
+ */
+export type QualityId = "low" | "medium" | "high";
+
+export interface Quality {
+  id: QualityId;
+  label: string;
+  /** Rendered pixels per CSS pixel, before the browser stretches the picture to the window. */
+  renderScale: number;
+  /** Post chain: bloom, colour grade and speed blur. Without it the scene draws straight to the canvas. */
+  post: boolean;
+  samples: number;
+  /** Bloom resolution as a share of the rendered picture. */
+  bloomScale: number;
+  /** Mirror image of the street for the wet road, as a share of the rendered picture. */
+  reflectionScale: number;
+  /** Whether whole cars show in the road, or only their lamps and light lines. */
+  reflectCars: boolean;
+  /** Reflection samples per road pixel, 1 or more; they draw the long vertical smears. */
+  streakTaps: number;
+  ripples: boolean;
+  raindrops: number;
+  /** Real-time sun shadows on the daylight circuits. The city has none to cast. */
+  shadows: boolean;
+  /** Opponents use the full car model rather than the light one. */
+  detailedRivals: boolean;
+}
+
+export const QUALITIES: Record<QualityId, Quality> = {
+  low: {
+    id: "low", label: "낮음", renderScale: 0.6, post: false, samples: 0, bloomScale: 0, reflectionScale: 0.4,
+    reflectCars: false, streakTaps: 2, ripples: false, raindrops: 700, shadows: false, detailedRivals: false,
+  },
+  medium: {
+    id: "medium", label: "보통", renderScale: 0.7, post: true, samples: 0, bloomScale: 0.25, reflectionScale: 0.45,
+    reflectCars: true, streakTaps: 3, ripples: false, raindrops: 1600, shadows: true, detailedRivals: false,
+  },
+  high: {
+    id: "high", label: "높음", renderScale: 1, post: true, samples: 4, bloomScale: 0.5, reflectionScale: 0.5,
+    reflectCars: true, streakTaps: 5, ripples: true, raindrops: 3600, shadows: true, detailedRivals: true,
+  },
+};
+
+const STORAGE_KEY = "apex.quality";
+
+export function loadQuality(): Quality {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY) as QualityId | null;
+    if (saved && QUALITIES[saved]) return QUALITIES[saved];
+  } catch { /* Storage can be blocked; the default is fine. */ }
+  return QUALITIES.medium;
+}
+
+export function saveQuality(id: QualityId): void {
+  try { localStorage.setItem(STORAGE_KEY, id); } catch { /* Not remembered, still applied. */ }
+}

@@ -118,7 +118,9 @@ export class Vehicle {
     config: VehicleConfig = DEFAULT_VEHICLE_CONFIG,
     // The shell to wear. `color` still wins over the model's own body paint so a race can keep
     // giving every car its own identity colour on the minimap and in the standings.
-    readonly car: CarModel = DEFAULT_CAR
+    readonly car: CarModel = DEFAULT_CAR,
+    /** Wear the model's cheaper version, if it has one. */
+    lightModel = false
   ) {
     this.rapier = rapier;
     this.world = world;
@@ -185,7 +187,7 @@ export class Vehicle {
     this.drivetrain = new Drivetrain(config.drivetrain, config.wheelRadius);
     this.drift = new DriftSystem(config.drift);
 
-    this.meshes = buildCarMesh(config, { body: color, accent: car.paint.accent }, car.style);
+    this.meshes = buildCarMesh(config, { body: color, accent: car.paint.accent }, car.style, lightModel);
     this.exhaust.root.position.copy(this.meshes.exhaust);
     this.meshes.root.add(this.exhaust.root);
     scene.add(this.meshes.root);
@@ -505,6 +507,7 @@ export class Vehicle {
     // it means a reset can put the car back together by making the originals visible again.
     const loose = object.clone();
     object.matrixWorld.decompose(loose.position, loose.quaternion, loose.scale);
+    loose.scale.setScalar(1);
     object.visible = false;
     this.detachedParts.push({ part, object: loose });
   }
@@ -527,6 +530,31 @@ export class Vehicle {
   consumeBrokenParts(): BrokenPart[] {
     if (this.detachedParts.length === 0) return [];
     return this.detachedParts.splice(0, this.detachedParts.length);
+  }
+
+  /** Colour of the light this car throws on the road at night. */
+  get glow(): THREE.ColorRepresentation { return this.car.paint.accent; }
+
+  /** Running lights for a race after dark: lamps lit all the time, tail lights included. */
+  setNightLights(): void {
+    this.tailGlow = 1.3; this.brakeGlow = 5;
+    for (const [i, material] of this.meshes.nightLights.entries()) material.emissiveIntensity = i === 0 ? 4 : 2;
+  }
+
+  /**
+   * Swaps the outer body for the cockpit, for the driver's own view. A shell without a cockpit
+   * stays as it is: its eye point sits ahead of the windscreen, where nothing blocks the road.
+   */
+  setInside(inside: boolean): void {
+    const { root, cockpit } = this.meshes;
+    if (!cockpit) return;
+    for (const child of root.children) {
+      if (child === cockpit) child.visible = inside;
+      else if (child instanceof THREE.Mesh || child === this.exhaust.root) child.visible = !inside;
+      // Wings and wheels may have been knocked off, which is what their own visibility records;
+      // scaling them away leaves that alone.
+      else child.scale.setScalar(inside ? 1e-4 : 1);
+    }
   }
 
   /** Syncs the three.js meshes to the latest physics state. Call once per render frame (after physics steps). */
@@ -580,8 +608,9 @@ export class Vehicle {
 
     for (const bl of this.meshes.brakeLights) {
       const mat = bl.material as THREE.MeshStandardMaterial;
-      mat.emissiveIntensity = this.brakeLightsOn ? 9 : 0.15;
+      mat.emissiveIntensity = this.brakeLightsOn ? this.brakeGlow : this.tailGlow;
     }
+    if (this.meshes.steering) this.meshes.steering.rotation.z = -this.currentSteerAngle * 2.6;
 
     // Break parts off after the chassis has been placed, so each one starts from the right spot.
     while (this.pendingBreaks.length) {
@@ -594,6 +623,8 @@ export class Vehicle {
   }
 
   private brakeLightsOn = false;
+  private tailGlow = 0.15;
+  private brakeGlow = 9;
 
   get telemetry(): VehicleTelemetry {
     return this.lastTelemetry;

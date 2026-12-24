@@ -75,6 +75,10 @@ export interface TrackDef {
   /** True when the layout deliberately crosses over itself, so kerbs and barriers get suppressed there. */
   crossover: boolean;
   controlPoints: Array<[number, number]>;
+  /** Which builder dresses the site: the open daylight circuits, or the rain-soaked city (src/city). */
+  scenery?: "circuit" | "city";
+  /** Cars on the grid, the player included. Twelve unless a circuit says otherwise. */
+  grid?: number;
   theme: TrackTheme;
 }
 
@@ -131,6 +135,22 @@ const BLUE_HOUR: Mood = {
   grade: { saturation: 1.12, contrast: 1.1, shadows: [0.88, 0.94, 1.16], highlights: [1.08, 0.99, 0.9], vignette: 0.38 },
   floodlight: 1,
   hills: "#2d3152",
+};
+
+/** After midnight, raining. The city lights itself; only fog, exposure and grade are read from here. */
+const NEON_NIGHT: Mood = {
+  skyTop: "#04050d",
+  skyBottom: "#1a0c2c",
+  horizonGlow: "#3a1450",
+  clouds: { lit: "#3a1f4a", shade: "#0a0a16", cover: 0.4 },
+  background: "#150b26",
+  fog: { color: "#170e2c", near: 60, far: 420 },
+  hemisphere: { sky: "#6a78c8", ground: "#5a2458", intensity: 0.9 },
+  sun: { color: "#8fb4ff", intensity: 0, elevation: 40, azimuth: 0 },
+  exposure: 1.0,
+  grade: { saturation: 1.16, contrast: 1.12, shadows: [0.92, 0.94, 1.12], highlights: [1.03, 1.0, 1.0], vignette: 0.34 },
+  floodlight: 0,
+  hills: "#0d0a1a",
 };
 
 export const TRACKS: TrackDef[] = [
@@ -230,9 +250,40 @@ export const TRACKS: TrackDef[] = [
       banner: "INFINITY  /  DRIFT ARENA",
     },
   },
+  {
+    id: "neon-district",
+    name: "NEON DISTRICT",
+    subtitle: "비 오는 밤의 도심",
+    blurb: "네온 간판이 젖은 도로에 번지는 심야 도심 한 바퀴. 빌딩 사이 직선에서 부스터를 아끼지 마세요.",
+    laps: 3,
+    halfWidth: 8,
+    crossover: false,
+    scenery: "city",
+    grid: 8,
+    controlPoints: [
+      [0, 0], [0, 90], [0, 180], [0, 265], [30, 325], [92, 350], [165, 346], [230, 322],
+      [262, 266], [254, 198], [218, 142], [210, 78], [238, 18], [264, -46], [250, -114],
+      [194, -158], [114, -166], [42, -148], [4, -86],
+    ],
+    theme: {
+      ...NEON_NIGHT,
+      terrain: "sand",
+      patches: [],
+      kerb: ["#20222e", "#3a3d4d"],
+      centerLine: false,
+      catchFence: false,
+      trees: 0,
+      grandstands: [],
+      balloons: 0,
+      pitBuilding: null,
+      banner: "NEON DISTRICT",
+    },
+  },
 ];
 
 export const DEFAULT_TRACK = TRACKS[0];
+/** The circuit the start screen opens on. */
+export const FEATURED_TRACK = TRACKS.find(track => track.id === "neon-district")!;
 
 /** What the ground is at a point: the last patch that covers it, or the base terrain. */
 export function groundAt(theme: TrackTheme, x: number, z: number): GroundPatch["kind"] {

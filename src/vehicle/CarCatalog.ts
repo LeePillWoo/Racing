@@ -23,9 +23,12 @@ export const CARS: CarModel[] = [
   { id: "cobalt-x", name: "COBALT X", blurb: "웨지형 하이퍼카", style: "hyper", paint: { body: "#17a8c9", accent: "#12202a" } },
   { id: "hornet-v8", name: "HORNET V8", blurb: "V8 머슬 쿠페", style: "muscle", paint: { body: "#8ede1f", accent: "#1b1d22" } },
   { id: "ember-v8", name: "EMBER V8", blurb: "스트리트 머슬 쿠페", style: "muscle", paint: { body: "#ef7c1f", accent: "#f3efe6" } },
+  { id: "noctis", name: "NOCTIS", blurb: "심야의 미드십", style: "noctis", paint: { body: "#5a1fa8", accent: "#19e3ff" } },
 ];
 
 export const DEFAULT_CAR = CARS[0];
+/** The car the start screen opens on. */
+export const FEATURED_CAR = CARS.find(car => car.id === "noctis")!;
 
 export function findCar(id: string): CarModel {
   return CARS.find(car => car.id === id) ?? DEFAULT_CAR;
