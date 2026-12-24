@@ -111,9 +111,14 @@ export class GarageScreen {
     // A canvas whose picture has been given up cannot start another, so each visit gets a new one.
     const canvas = document.createElement("canvas");
     byId("garage-canvas").replaceChildren(canvas);
-    try { this.stage = new GarageStage(canvas, byId("garage-view"), loadMotion() === "calm"); } catch (error) { this.fail(error); }
-    void this.present();
+    byId("garage-status").textContent = "차를 들여놓는 중";
     byId("garage-back").focus({ preventScroll: true });
+    // The panel goes up first: setting up the 3D bay takes a moment, and longer when the machine is busy.
+    requestAnimationFrame(() => setTimeout(() => {
+      if (!canvas.isConnected || !this.isOpen || this.stage) return;
+      try { this.stage = new GarageStage(canvas, byId("garage-view"), loadMotion() === "calm"); } catch (error) { this.fail(error); }
+      void this.present();
+    }));
   }
   close(): void {
     if (!this.isOpen) return;

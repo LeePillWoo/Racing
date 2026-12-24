@@ -66,6 +66,9 @@ export class GarageStage {
   private turning: boolean;
   /** Set when something changed that has not been drawn; a still car costs nothing. */
   private stale = true;
+  /** Shaders being made. Nothing is drawn, and nothing may be thrown away, until they are done. */
+  private making: Promise<unknown> = Promise.resolve();
+  private ready = false;
 
   /** `space` is the part of the canvas no panel covers: the car stands in it, and is dragged by it. */
   constructor(private readonly canvas: HTMLCanvasElement, private readonly space: HTMLElement, calm: boolean) {
@@ -99,10 +102,8 @@ export class GarageStage {
     }
     const ceiling = new THREE.Mesh(new THREE.BoxGeometry(9, 0.05, 10), new THREE.MeshBasicMaterial({ color: "#5a6680" }));
     ceiling.position.y = 4.8; glow.add(ceiling); room.add(glow);
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(room, 0.015).texture;
+    this.making = this.reflect(room);
     this.scene.environmentIntensity = 1.35;
-    pmrem.dispose();
     this.scene.add(lamps);
     const key = new THREE.DirectionalLight("#e8efff", 1.9); key.position.set(3, 7, 4);
     const pink = new THREE.DirectionalLight("#ff8cc6", 0.4); pink.position.set(-7, 2, -2);
@@ -125,6 +126,30 @@ export class GarageStage {
     this.frame = requestAnimationFrame(this.loop);
   }
 
+  /** Turns the room into the light and reflections on the paint. */
+  private async reflect(room: THREE.Scene): Promise<void> {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    // One of its filters takes two seconds to compile, thirty on a busy machine, and three would wait for
+    // it on the spot. ponytail: reaches into three's own fields to compile it beforehand; should an upgrade
+    // rename them, this quietly does nothing and the garage opens with a pause again.
+    const inside = pmrem as unknown as { _setSize?(size: number): void; _allocateTargets?(): THREE.WebGLRenderTarget; _ggxMaterial?: THREE.Material; _blurMaterial?: THREE.Material; _lodMeshes?: THREE.Mesh[] };
+    // The same shader as the box it paints behind the room: seen from inside, it is one of its own.
+    const backdrop = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false }));
+    if (inside._setSize && inside._allocateTargets) {
+      inside._setSize(256);
+      const target = inside._allocateTargets(), shape = inside._lodMeshes?.[0]?.geometry;
+      this.renderer.setRenderTarget(target);
+      const parts: unknown[] = [inside._ggxMaterial, inside._blurMaterial].map(m => m && shape && this.renderer.compileAsync(new THREE.Mesh(shape, m), this.camera));
+      parts.push(this.renderer.compileAsync(room, this.camera), this.renderer.compileAsync(backdrop, this.camera));
+      this.renderer.setRenderTarget(null);
+      await Promise.all(parts);
+      target.dispose();
+    }
+    this.scene.environment = pmrem.fromScene(room, 0.015).texture;
+    pmrem.dispose();
+    backdrop.geometry.dispose(); backdrop.material.dispose();
+  }
+
   async show(car: CarModel): Promise<void> {
     const turn = ++this.asked;
     await carModelsReady([car.style]);
@@ -134,15 +159,35 @@ export class GarageStage {
     for (const [i, material] of nightLights.entries()) material.emissiveIntensity = i === 0 ? 2.6 : 1.8;
     for (const lamp of brakeLights) (lamp.material as THREE.MeshStandardMaterial).emissiveIntensity = 1;
     root.position.y = -roadHeight(DEFAULT_VEHICLE_CONFIG);
+    await this.prepare(root);
+    if (turn !== this.asked) { this.scrap(root); return; }
     this.clearCar();
     this.scene.add(this.car = root);
+    this.ready = true;
     this.stale = true;
+  }
+
+  /**
+   * Has the graphics card make the shaders for a car and the room in the background. Left to the first
+   * drawing, that holds up the whole page: five seconds on a small laptop, more on a busy one.
+   */
+  private prepare(root: THREE.Object3D): Promise<unknown> {
+    // Once for the floor's mirror image and once for the picture itself: they need shaders of their own.
+    return this.making = this.making.then(() => Promise.all([this.floor.getRenderTarget(), null].flatMap(target => {
+      this.renderer.setRenderTarget(target);
+      const parts = [this.scene, root].map(part => this.renderer.compileAsync(part, this.camera, this.scene));
+      this.renderer.setRenderTarget(null);
+      return parts;
+    })));
   }
 
   private clearCar(): void {
     this.car?.removeFromParent();
     // The shapes belong to the shared models; only the paint was this car's own.
-    this.car?.traverse(node => { if (node instanceof THREE.Mesh) (node.material as THREE.Material).dispose(); });
+    if (this.car) this.scrap(this.car);
+  }
+  private scrap(root: THREE.Object3D): void {
+    root.traverse(node => { if (node instanceof THREE.Mesh) (node.material as THREE.Material).dispose(); });
   }
 
   private turn(yaw: number, pitch: number): void {
@@ -179,6 +224,7 @@ export class GarageStage {
     this.frame = requestAnimationFrame(this.loop);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    if (!this.ready) return;
     if (this.turning && this.car) { this.yaw += dt * 0.16; this.stale = true; }
     const moving = Math.abs(this.yaw - this.shownYaw) + Math.abs(this.pitch - this.shownPitch) > 0.0005;
     if (!this.stale && !moving) return;
@@ -199,10 +245,12 @@ export class GarageStage {
     this.space.removeEventListener("pointerdown", this.onDown);
     this.space.removeEventListener("pointermove", this.onMove);
     this.space.removeEventListener("keydown", this.onKey);
-    this.clearCar();
-    this.floor.dispose();
-    this.scene.environment?.dispose();
-    this.renderer.dispose();
-    this.renderer.forceContextLoss();
+    void this.making.finally(() => {
+      this.clearCar();
+      this.floor.dispose();
+      this.scene.environment?.dispose();
+      this.renderer.dispose();
+      this.renderer.forceContextLoss();
+    });
   }
 }
