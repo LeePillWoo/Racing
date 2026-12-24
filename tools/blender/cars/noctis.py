@@ -3,7 +3,7 @@ import math
 from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, curve, display, foil, join, lerp, splitter, steering_wheel, tube, wheel, wheel_well)
 
 COLOURS = ("#5a1fa8", "#19e3ff")
-TRACK, WIDTH, ARCH = 0.950, 0.320, 0.525
+TRACK, WIDTH, ARCH = 0.950, 0.320, 0.542
 
 
 def mirrors(part, n):

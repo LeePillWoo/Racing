@@ -3,7 +3,7 @@ from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, cabin,
                     splitter, wheel, wheel_well, windows)
 
 COLOURS = ("#ffcf1f", "#15181d")
-TRACK, WIDTH, ARCH = 0.915, 0.285, 0.53
+TRACK, WIDTH, ARCH = 0.915, 0.285, 0.542
 EYE = [0.36, 0.435, 0.02]
 MIRROR = dict(x=0.93, h=0.27, f=0.66, size=(0.18, 0.14, 0.12), square=0.25, kind="accent")
 

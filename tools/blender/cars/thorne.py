@@ -3,7 +3,7 @@ from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, cabin,
                     skirts, splitter, wheel, wheel_well, windows)
 
 COLOURS = ("#ef7c1f", "#1b1d22")
-TRACK, WIDTH, ARCH = 0.930, 0.325, 0.53
+TRACK, WIDTH, ARCH = 0.930, 0.325, 0.542
 EYE = [0.37, 0.315, -0.22]
 
 

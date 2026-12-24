@@ -74,11 +74,43 @@ check("no car costs more to draw than NOCTIS, close up or far off", () => {
 const rapier = await loadRapier(), physics = new PhysicsWorld(rapier);
 physics.world.createCollider(rapier.ColliderDesc.cuboid(100, 0.5, 100).setTranslation(0, -0.5, 0));
 const settled = new Vehicle(rapier, physics.world, new THREE.Scene(), new THREE.Vector3(0, 1.15, 0), 0, "#ffffff");
-for (let i = 0; i < 240; i++) physics.step(1 / 120, dt => settled.physicsStep(dt, { throttle: 0, brake: 0, steer: 0, handbrake: false, resetRequested: false, cameraToggleRequested: false }));
-settled.syncVisuals();
-const wheelHeight = settled.meshes.wheels[1].position.y;
+const settle = seconds => {
+  for (let i = 0; i < seconds * 120; i++) physics.step(1 / 120, dt => settled.physicsStep(dt, { throttle: 0, brake: 0, steer: 0, handbrake: false, resetRequested: false, cameraToggleRequested: false }));
+  settled.syncVisuals();
+  return settled.meshes.wheels[1].position.y;
+};
+// The springs bounce for some seconds after the drop: wait until a whole second changes nothing.
+let wheelHeight = settle(3), before = Infinity, waited = 3;
+for (; Math.abs(wheelHeight - before) > 0.0005 && waited < 20; waited++) { before = wheelHeight; wheelHeight = settle(1); }
+// As far up as the springs can ever let the wheels come.
+const pressedHeight = config.connectionPointY - config.suspensionRestLength + config.maxSuspensionTravel;
 
-check("tyres stand inside their arches, and turn to full lock without touching the car", () => {
+check("the bodies are exported at the height the springs hold them", () => {
+  assert.ok(waited < 20, "the car never comes to rest");
+  const gaps = {}, v = new THREE.Vector3();
+  for (const style of CAR_STYLES.filter(style => style !== "nalgae")) {
+    const { root, wheels, cockpit } = buildCarMesh(config, CARS[0].paint, style), { x, z } = wheels[1].position;
+    root.remove(...wheels, ...(cockpit ? [cockpit] : []));
+    let arch = Infinity;
+    root.updateMatrixWorld(true);
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      const at = o.geometry.getAttribute("position");
+      for (let i = 0; i < at.count; i++) {
+        v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
+        if (Math.abs(v.x - x) < 0.25 && Math.abs(v.z - z) < 0.12 && v.y > wheelHeight + 0.3) arch = Math.min(arch, v.y);
+      }
+    });
+    const gap = arch - wheelHeight - config.wheelRadius;
+    gaps[style] = Math.round(gap * 1000) / 10;
+    assert.ok(gap > 0.06 && gap < 0.115, `${style}: ${gaps[style]} cm between tyre and arch; see SAG in tools/blender/build_car.py`);
+  }
+  console.log(`wheels at ${wheelHeight.toFixed(3)}, pressed ${pressedHeight.toFixed(3)}; tyre to arch, cm: ${JSON.stringify(gaps)}`);
+});
+
+check("tyres stand inside their arches, and turn or bottom out without touching the car", () => {
+  // The tyre's radius from its middle, 0, to its side, 1: it rounds off at the shoulder. See wheel() in carkit.py.
+  const tread = at => config.wheelRadius - (at < 0.6 ? 0 : at < 0.86 ? 0.008 * (at - 0.6) / 0.26 : 0.008 + 0.042 * (at - 0.86) / 0.14);
   const lock = config.maxSteerLowSpeed * VISIBLE_STEER, v = new THREE.Vector3(), report = {};
   // NALGAE 01 has no arches, and its suspension reaches into the wheels by design.
   for (const style of CAR_STYLES.filter(style => style !== "nalgae")) for (const light of [false, true]) {
@@ -94,9 +126,9 @@ check("tyres stand inside their arches, and turn to full lock without touching t
     });
     const tyre = new THREE.Box3().setFromObject(wheels[1].children[0]);
     const half = (tyre.max.x - tyre.min.x) / 2, name = style + (light ? " light" : "");
-    for (const wheel of [wheels[1], wheels[3]]) {
-      const { x, z } = wheel.position, y = wheelHeight;
-      for (let sector = -90; sector <= 90; sector += 30) {
+    for (const wheel of [wheels[1], wheels[3]]) for (const y of [wheelHeight, pressedHeight]) {
+      const { x, z } = wheel.position;
+      for (let sector = -90; y === wheelHeight && sector <= 90; sector += 30) {
         let reach = 0;
         for (const [px, py, pz] of points) {
           const r = Math.hypot(py - y, pz - z), angle = Math.atan2(pz - z, py - y) * 180 / Math.PI;
@@ -108,8 +140,8 @@ check("tyres stand inside their arches, and turn to full lock without touching t
       }
       for (const turn of z > 0 ? [0, lock, -lock] : [0]) for (const [px, py, pz] of points) {
         const across = (px - x) * Math.cos(turn) - (pz - z) * Math.sin(turn), along = (px - x) * Math.sin(turn) + (pz - z) * Math.cos(turn);
-        assert.ok(Math.abs(across) > half * 0.96 || Math.hypot(py - y, along) > config.wheelRadius - 0.012 || Math.hypot(py - y, along) < 0.16,
-          `${name}: something is inside the ${z > 0 ? "front" : "rear"} tyre at ${(turn * 180 / Math.PI).toFixed(0)} degrees: ${[px, py, pz].map(n => n.toFixed(3))}`);
+        assert.ok(Math.abs(across) > half * 0.96 || Math.hypot(py - y, along) > tread(Math.abs(across) / half) - 0.002 || Math.hypot(py - y, along) < 0.16,
+          `${name}: something is inside the ${z > 0 ? "front" : "rear"} tyre at ${(turn * 180 / Math.PI).toFixed(0)} degrees, wheel at ${y.toFixed(3)}: ${[px, py, pz].map(n => n.toFixed(3))}`);
       }
     }
   }
