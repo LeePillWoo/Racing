@@ -92,3 +92,4 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 - 커밋 이메일은 GitHub noreply 주소를 쓴다.
 - 도로에 누워 있는 것(스키드 마크, 그림자)은 `REFLECTED` 레이어에 넣지 않는다. 넣으면 물웅덩이에 뒤집혀 비친다.
 - 거리에서 읽는 글자는 읽는 사람 기준 오른쪽으로 흘러야 한다. `Batch.ts`의 `Site.panel`을 쓴다. `tests/city.mjs`가 검사한다. 게임 좌표에서 `frame.right`는 화면 왼쪽이다.
+- 레이스 중에 처음 나타날 물체도 불러올 때 장면에 넣어 두고 `visible`로 감춘다. `PostProcessing.prepare`가 불러오는 화면 뒤에서 장면의 모든 것을 한 번 그려 셰이더를 끝까지 만든다. 나중에 새 재질을 넣으면 레이스가 몇 초 멈출 수 있다.

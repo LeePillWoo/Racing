@@ -2,7 +2,7 @@
 
 Three.js와 Rapier로 만든 브라우저 레이싱 게임입니다. 비 오는 밤의 네온 도심 한 곳과 낮 서킷 세 곳을 달립니다.
 
-![비에 젖은 도심을 달리는 화면](docs/screens/after-chase.jpg)
+![비에 젖은 도심을 달리는 화면](docs/screens/final/market.jpg)
 
 구조와 작업 방법은 [CLAUDE.md](CLAUDE.md), 프레임 측정값은 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)에 있습니다.
 
@@ -45,7 +45,7 @@ Three.js와 Rapier로 만든 브라우저 레이싱 게임입니다. 비 오는 
 | 운전석 | 앞유리 너머로 보는 운전자 시점. 차마다 다른 운전석에 움직이는 계기판과 돌아가는 핸들이 있습니다. |
 
 ## 차고
-![차고에서 차와 색을 고르는 화면](docs/screens/garage.jpg)
+![차고에서 차와 색을 고르는 화면](docs/screens/final/garage.jpg)
 
 시작 화면의 [차고 열기]에서 젖은 바닥 위의 차를 끌어 돌려 보며 차와 색을 고릅니다. 다른 차를 누르면 바로 앞에 본 차와 성능을 나란히 보여 줍니다. 시점, 화질, 화면 흔들림, 소리도 여기서 정합니다. 고른 차와 차마다 정한 색은 다음에 켤 때 그대로 남습니다.
 
