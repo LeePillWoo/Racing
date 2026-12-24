@@ -26,6 +26,7 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 
 - 결과의 `gpu`를 꼭 본다. `SwiftShader`나 `Basic Render`면 소프트웨어 렌더링이라 프레임 수치로 쓸 수 없다.
 - 한 번에 하나만 돌린다. GPU를 나눠 쓰면 숫자가 틀어진다.
+- `--view chase,driver`처럼 여러 시점을 주면 한 레이스 안에서 차례로 찍고 잰다.
 - `artifacts/`는 git에서 빠져 있다. 남길 화면은 `docs/screens/`에 둔다.
 
 ## 폴더

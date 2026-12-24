@@ -218,7 +218,7 @@ async function bootstrap(): Promise<void> {
     name.textContent = track.name;
     const sub = document.createElement("span");
     sub.className = "track-sub";
-    sub.textContent = `${track.subtitle} · ${lengths.get(track.id)} km`;
+    sub.textContent = track.subtitle;
     card.append(name, sub);
     card.addEventListener("click", () => select(track, lengths.get(track.id)!));
     cards.set(track.id, card);

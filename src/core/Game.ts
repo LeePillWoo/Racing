@@ -72,8 +72,8 @@ export class Game {
               private readonly car: CarModel = DEFAULT_CAR,
               private readonly quality: Quality = loadQuality()) {
     this.city = track.scenery === "city";
-    // No antialiasing on the canvas itself: with the post chain on, only finished pictures land there.
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+    // With the post chain on only finished pictures land on the canvas, so smoothing it is wasted.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !quality.post, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * quality.renderScale);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;

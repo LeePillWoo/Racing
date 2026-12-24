@@ -537,7 +537,8 @@ export class Vehicle {
 
   /** Running lights for a race after dark: lamps lit all the time, tail lights included. */
   setNightLights(): void {
-    this.tailGlow = 1.3; this.brakeGlow = 5;
+    // Any brighter and the tone curve turns the red to orange.
+    this.tailGlow = 1.1; this.brakeGlow = 2.4;
     for (const [i, material] of this.meshes.nightLights.entries()) material.emissiveIntensity = i === 0 ? 4 : 2;
   }
 

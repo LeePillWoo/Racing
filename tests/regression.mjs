@@ -987,6 +987,26 @@ check("the driver's view swaps the outer body for a cockpit, and the way back is
   world.world.free();
 });
 
+check("no car's own bodywork stands in front of its driver or bonnet camera", () => {
+  const world = new PhysicsWorld(rapier), side = new THREE.Vector3();
+  for (const model of CARS) {
+    const vehicle = new Vehicle(rapier, world.world, new THREE.Scene(), new THREE.Vector3(0, 1, 0), 0, "#fff", DEFAULT_VEHICLE_CONFIG, model);
+    const { root, eyes } = vehicle.meshes;
+    root.position.set(0, 0, 0); root.quaternion.identity();
+    for (const view of ["driver", "bonnet"]) {
+      vehicle.setInside(view === "driver"); root.updateMatrixWorld(true);
+      // The middle of the picture: a third of the width, from just above the horizon to the road ahead.
+      const shown = []; root.traverseVisible(o => { if (o.isMesh && o.getWorldScale(side).x > 0.01) shown.push(o); });
+      for (const x of [-0.3, 0, 0.3]) for (const y of [0.1, 0, -0.08]) {
+        const ray = new THREE.Raycaster(eyes[view].clone(), new THREE.Vector3(x, y, 1).normalize(), 0, 6);
+        const hit = ray.intersectObjects(shown, false)[0];
+        assert.ok(!hit, `${model.id}, ${view}: bodywork ${hit?.distance.toFixed(2)} m ahead at (${x}, ${y})`);
+      }
+    }
+  }
+  world.world.free();
+});
+
 const { VIEWS, nextView } = await import("../src/camera/Views.ts");
 const { ChaseCamera } = await import("../src/camera/ChaseCamera.ts");
 const { QUALITIES } = await import("../src/core/Quality.ts");

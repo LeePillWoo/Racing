@@ -1,7 +1,7 @@
 /**
  * The three picture settings. Everything that trades looks for frame rate reads from here, so a
  * new effect gets a row in this table rather than a check of its own somewhere in the renderer.
- * Measured frame rates for each are in CLAUDE.md.
+ * Measured frame rates for each are in docs/PERFORMANCE.md.
  */
 export type QualityId = "low" | "medium" | "high";
 

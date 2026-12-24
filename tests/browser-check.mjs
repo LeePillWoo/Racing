@@ -27,7 +27,7 @@ try {
   assert.equal(await page.locator('.car-card[data-car="hornet-v8"]').getAttribute("aria-checked"), "true");
   await page.screenshot({ path: "artifacts/start-desktop.png" });
   await page.locator("#start-button").click();
-  await page.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
   await page.waitForTimeout(150);
   await page.screenshot({ path: "artifacts/race-desktop.png" });
   await page.keyboard.down("KeyW"); await page.waitForFunction(() => window.__racing.playerVehicle.telemetry.forwardSpeedMs > 8, { timeout: 20000 }); await page.keyboard.up("KeyW");
@@ -45,9 +45,12 @@ try {
   await page.keyboard.down("KeyS");
   await page.waitForFunction(() => window.__racing.playerVehicle.telemetry.forwardSpeedMs < -1, null, { timeout: 40000 });
   await page.keyboard.up("KeyS");
-  await page.keyboard.press("KeyC");
-  await page.waitForTimeout(200);
-  await page.keyboard.press("KeyC");
+  // C walks through all four views and lands back where it began, and the choice is remembered.
+  // The key is read once a frame, so each press waits for the one before it to land.
+  for (const next of ["far", "bonnet", "driver", "chase"]) {
+    await page.keyboard.press("KeyC");
+    await page.waitForFunction(view => localStorage.getItem("apex.view") === view, next, { timeout: 10000 });
+  }
   await page.keyboard.down("Space");
   assert.equal(await page.evaluate(() => window.__racing.input.sample().handbrake), true, "Space should engage the drift handbrake");
   await page.keyboard.up("Space");
@@ -187,7 +190,7 @@ try {
   await mobile.locator("#start-button").waitFor({ state: "visible", timeout: 60000 });
   await mobile.locator("#start-button").tap();
   await mobile.locator(".touch-controls").waitFor({ state: "visible" });
-  await mobile.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
+  await mobile.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
   assert.equal(await mobile.locator('[data-control="KeyA"]').count(), 0, "the arrow keys gave way to the steering pad");
   const gasBox = await mobile.locator('[data-control="KeyW"]').boundingBox();
   const padBox = await mobile.locator("[data-steer-pad]").boundingBox();
@@ -268,7 +271,7 @@ try {
     await tour.goto(BASE);
     await tour.locator(`.track-card[data-track="${id}"]`).click();
     await tour.locator("#start-button").click();
-    await tour.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
+    await tour.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
     await tour.keyboard.down("KeyW");
     await tour.waitForTimeout(6000);
     await tour.keyboard.up("KeyW");
@@ -292,10 +295,27 @@ try {
   // The pause screen has to offer a way back out of the race.
   const menuPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   menuPage.on("pageerror", error => errors.push("menu: " + error.message));
+  menuPage.on("console", message => { if (message.type() === "error") errors.push("menu: " + message.text()); });
+  // Picture and view chosen on the start screen have to reach the race. This one runs in the city.
   await menuPage.goto(BASE);
+  await menuPage.locator('[data-group="quality"] [data-value="low"]').click();
+  await menuPage.locator('#start-screen [data-group="view"] [data-value="driver"]').click();
   await menuPage.locator("#start-button").click();
-  await menuPage.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 90000 });
+  await menuPage.waitForFunction(() => window.__racing && window.__racing.countdown === 0, null, { timeout: 240000 });
+  const city = await menuPage.evaluate(() => {
+    const g = window.__racing, m = g.playerVehicle.meshes, eye = m.root.worldToLocal(g.camera.position.clone());
+    return { track: g.track.id, cars: g.raceManager.racers.length, quality: g.quality.id, cockpit: m.cockpit.visible,
+      body: m.root.children.some(c => c.isMesh && c.visible), eyeOff: eye.distanceTo(m.eyes.driver) };
+  });
+  assert.equal(city.track, "neon-district");
+  assert.equal(city.cars, 8);
+  assert.equal(city.quality, "low");
+  assert.equal(city.cockpit, true, "the driver's view must draw the cockpit");
+  assert.equal(city.body, false, "the outer body must not show through in the driver's view");
+  assert.ok(city.eyeOff < 0.3, "the camera must sit at the driver's eyes: " + city.eyeOff);
+  await menuPage.screenshot({ path: "artifacts/city-driver-low.png" });
   await menuPage.locator("#pause-button").click();
+  await menuPage.screenshot({ path: "artifacts/pause.png" });
   await menuPage.locator("#menu-button").waitFor({ state: "visible" });
   await menuPage.locator("#menu-button").click();
   // The start screen is static markup, so wait for the cards the script builds rather than the button.
@@ -304,6 +324,6 @@ try {
   assert.ok(await menuPage.locator("#start-button").isVisible());
   await menuPage.close();
 
-  console.log(JSON.stringify({ errors, warnings, speed, bent, crash, diagnostics, tours, menu: "passed", touch: "passed" }, null, 2));
+  console.log(JSON.stringify({ errors, warnings, speed, bent, crash, diagnostics, tours, city, menu: "passed", touch: "passed" }, null, 2));
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

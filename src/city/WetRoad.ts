@@ -114,7 +114,8 @@ void main() {
   float cone = exp(-pow((aside - 0.7) / spread, 2.0)) + exp(-pow((aside + 0.7) / spread, 2.0));
   light += headlight * beam * cone;
 
-  vec3 color = surface * light * mix(1.0, 0.45, puddle);
+  // Held under the bloom threshold, or white paint in the headlights flares like a lamp.
+  vec3 color = min(surface * light * mix(1.0, 0.45, puddle), vec3(0.8));
 
   // --- the street, upside down ---
   vec2 slope = (grain.rg - 0.5) * mix(0.085, 0.010, puddle);

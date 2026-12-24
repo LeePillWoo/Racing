@@ -305,24 +305,38 @@ function buildHalos(halos: { at: THREE.Vector3; color: THREE.Color; size: number
   return points;
 }
 
+/** Light thinning out across the road. No edge anywhere, or it reads as a disc painted on the ground. */
+function createSpillTexture(): THREE.DataTexture {
+  const size = 64, data = new Uint8Array(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const r = Math.min(1, Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2));
+    data[(y * size + x) * 4 + 3] = 255 * (1 - r) ** 2 * (1 - r * r);
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /** What a car does to the road under it: a dark contact shadow, its underglow, and its tail lights. */
 class CarPools {
   readonly group = new THREE.Group();
   private readonly pools: THREE.Group[] = [];
   private readonly dot = createSoftDotTexture();
+  private readonly spill = createSpillTexture();
 
   private build(accent: THREE.ColorRepresentation): THREE.Group {
     const pool = new THREE.Group();
     const decal = (color: THREE.ColorRepresentation, opacity: number, w: number, l: number, z: number, additive: boolean, order: number): void => {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
-        map: this.dot, color, opacity, transparent: true, depthWrite: false, fog: !additive,
+        map: additive ? this.spill : this.dot, color, opacity, transparent: true, depthWrite: false, fog: !additive,
         blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       }));
       mesh.position.set(0, 0.03, z); mesh.renderOrder = order; pool.add(mesh);
     };
     decal("#000000", 0.95, 3.5, 6.6, 0, false, 10);
-    decal(accent, 0.28, 4.2, 6.8, 0, true, 11);
-    decal("#ff1030", 0.20, 4.2, 6.0, -4.4, true, 11);
+    decal(accent, 0.42, 5.2, 8, 0, true, 11);
+    decal("#ff1030", 0.13, 4.4, 9, -4, true, 11);
     this.group.add(pool);
     return pool;
   }

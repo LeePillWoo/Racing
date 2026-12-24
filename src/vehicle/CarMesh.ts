@@ -14,7 +14,7 @@ const MODEL_FILES = ["models/cars.glb", "models/cars/noctis.glb"];
 /** Eye points for shells whose model file does not carry its own, measured off each shell. */
 const DEFAULT_EYES: Record<string, { driver: number[]; bonnet: number[] }> = {
   formula: { driver: [0, 0.55, -0.1], bonnet: [0, 0.35, 0.9] },
-  gt: { driver: [0, 0.62, 0.75], bonnet: [0, 0.42, 1.35] },
+  gt: { driver: [0, 0.72, 0.98], bonnet: [0, 0.42, 1.35] },
   hyper: { driver: [0, 0.5, 0.75], bonnet: [0, 0.35, 1.35] },
   muscle: { driver: [0, 0.62, 0.75], bonnet: [0, 0.42, 1.35] },
 };

@@ -3,6 +3,7 @@
 //   node tools/drive.mjs --track neon-district --car noctis --quality high --view chase --seconds 20 --shots 3,9 --out artifacts/neon
 // The result carries the processor load before the browser started (cpuBefore): much above 40 and the
 // frame rate says more about whatever else is running than about the game.
+// --view takes several, comma separated: one race, and each view gets its own shots and measurement.
 // Options: --url, --size 1920x1080, --warmup 3 (seconds driven before measuring), --no-hud, --quiet-below 45
 import { parseArgs } from "node:util";
 import { cpus } from "node:os";
@@ -40,7 +41,8 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   if (opt.quality) await page.addInitScript(q => localStorage.setItem("apex.quality", q), opt.quality);
-  if (opt.view) await page.addInitScript(v => localStorage.setItem("apex.view", v), opt.view);
+  const views = opt.view?.split(",") ?? [undefined];
+  if (views[0]) await page.addInitScript(v => localStorage.setItem("apex.view", v), views[0]);
   await page.goto(opt.url);
   await page.locator(".track-card").first().waitFor({ timeout: 60000 });
   if (opt.track) await page.locator(`[data-track="${opt.track}"]`).click();
@@ -66,27 +68,30 @@ try {
     requestAnimationFrame(tick);
     return { gpu: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER), buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight] };
   });
-  let clock = 0;
-  for (const at of opt.shots.split(",").filter(Boolean).map(Number)) {
-    await page.waitForTimeout((at - clock) * 1000); clock = at;
-    await page.screenshot({ path: `${opt.out}-${at}s.png` });
+  for (const view of views) {
+    if (view) await page.evaluate(v => window.__racing.setView(v), view);
+    let clock = 0;
+    for (const at of opt.shots.split(",").filter(Boolean).map(Number)) {
+      await page.waitForTimeout((at - clock) * 1000); clock = at;
+      await page.screenshot({ path: `${opt.out}-${views.length > 1 ? `${view}-` : ""}${at}s.png` });
+    }
+    const result = { track: opt.track, quality: opt.quality ?? "default", view: view ?? "default", viewport: opt.size, cpuBefore, ...info };
+    if (Number(opt.seconds) > 0) {
+      await page.waitForTimeout(Number(opt.warmup) * 1000);
+      await page.evaluate(() => { window.__frames.length = 0; });
+      await page.waitForTimeout(Number(opt.seconds) * 1000);
+      Object.assign(result, await page.evaluate(() => {
+        const g = window.__racing, frames = [...window.__frames].sort((a, b) => a - b);
+        const total = frames.reduce((s, v) => s + v, 0), slow = frames.slice(Math.floor(frames.length * 0.99));
+        return {
+          seconds: +(total / 1000).toFixed(1), frames: frames.length, avgFps: +(1000 * frames.length / total).toFixed(1),
+          medianMs: +frames[frames.length >> 1].toFixed(1), p95Ms: +frames[Math.floor(frames.length * 0.95)].toFixed(1),
+          low1Fps: +(1000 * slow.length / slow.reduce((s, v) => s + v, 0)).toFixed(1), worstMs: +frames.at(-1).toFixed(1),
+          drawCalls: g.renderer.info.render.calls, triangles: g.renderer.info.render.triangles,
+          kmh: Math.round(g.playerVehicle.telemetry.speedKmh),
+        };
+      }));
+    }
+    console.log(JSON.stringify({ ...result, errors }));
   }
-  const result = { track: opt.track, quality: opt.quality ?? "default", view: opt.view ?? "default", viewport: opt.size, cpuBefore, ...info };
-  if (Number(opt.seconds) > 0) {
-    await page.waitForTimeout(Number(opt.warmup) * 1000);
-    await page.evaluate(() => { window.__frames.length = 0; });
-    await page.waitForTimeout(Number(opt.seconds) * 1000);
-    Object.assign(result, await page.evaluate(() => {
-      const g = window.__racing, frames = [...window.__frames].sort((a, b) => a - b);
-      const total = frames.reduce((s, v) => s + v, 0), slow = frames.slice(Math.floor(frames.length * 0.99));
-      return {
-        seconds: +(total / 1000).toFixed(1), frames: frames.length, avgFps: +(1000 * frames.length / total).toFixed(1),
-        medianMs: +frames[frames.length >> 1].toFixed(1), p95Ms: +frames[Math.floor(frames.length * 0.95)].toFixed(1),
-        low1Fps: +(1000 * slow.length / slow.reduce((s, v) => s + v, 0)).toFixed(1), worstMs: +frames.at(-1).toFixed(1),
-        drawCalls: g.renderer.info.render.calls, triangles: g.renderer.info.render.triangles,
-        kmh: Math.round(g.playerVehicle.telemetry.speedKmh),
-      };
-    }));
-  }
-  console.log(JSON.stringify({ ...result, errors }));
 } finally { await browser.close(); }

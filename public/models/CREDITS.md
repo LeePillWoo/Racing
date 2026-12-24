@@ -16,6 +16,12 @@ game's chassis, and stripped of its textures and materials; the game paints ever
 | `gt` | A Red Car | SerjogaSan | https://www.fab.com/listings/c86be43c-3923-4c98-b752-40bedb121239 |
 | `muscle` | Urban Series – Sport Car | UPWARD | https://www.fab.com/listings/70bbfd2b-7b13-4682-bbf8-592512682504 |
 
+## Cars — `cars/noctis.glb`
+
+NOCTIS is an original design, modelled for this game by the scripts in `tools/blender/`. No outside
+assets went into it. The signs, shopfronts and windows of the city are drawn in code
+(`src/city/CityTextures.ts`) and use invented or generic names.
+
 ## Trackside — `trackside.glb`
 
 Each prop was rescaled to metres, decimated, stripped of the texture maps the game does not read,
