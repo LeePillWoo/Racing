@@ -139,6 +139,12 @@ async function bootstrap(): Promise<void> {
     startScreen.classList.add("hidden");
     loadingScreen.classList.remove("hidden");
     game = new Game(canvas, uiRoot, selected, garage.car);
+    // The city's pictures are handed to the graphics card and let go, so they cannot be sent again.
+    canvas.addEventListener("webglcontextlost", () => {
+      game!.setPaused(true);
+      loadingLabel.textContent = "그래픽 장치가 멈췄습니다. 새로고침하면 메인 화면에서 다시 시작합니다.";
+      loadingScreen.classList.remove("hidden");
+    });
     if (import.meta.env.DEV) Object.assign(window, { __racing: game });
     try {
       await game.load((fraction, label) => {

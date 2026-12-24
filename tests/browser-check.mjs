@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 // The catalogue is plain data with type annotations, which Node reads as it is.
 const { CARS } = await import("../src/vehicle/CarCatalog.ts");
+const { TRACKS } = await import("../src/track/TrackCatalog.ts");
 const BASE = process.env.GAME_URL ?? "http://127.0.0.1:5173/";
 mkdirSync("artifacts", { recursive: true });
 // Headless Chromium renders in software unless asked not to, and at one frame a second the
@@ -19,7 +20,7 @@ try {
   await page.goto(BASE);
   await page.locator("#start-button").waitFor({ state: "visible", timeout: 60000 });
   await page.waitForTimeout(600);
-  assert.equal(await page.locator(".track-card").count(), 4, "the grid should offer four circuits");
+  assert.equal(await page.locator(".track-card").count(), TRACKS.length, "the grid should offer every circuit");
   assert.equal(await page.locator(".track-card.selected").count(), 1);
   assert.equal(await page.locator(".car-card").count(), CARS.length, "the garage should offer every car in the catalogue");
   assert.equal(await page.locator(".track-card").first().getAttribute("data-track"), "neon-district", "the new circuit leads");
@@ -335,7 +336,7 @@ try {
   await menuPage.locator("#menu-button").click();
   // The start screen is static markup, so wait for the cards the script builds rather than the button.
   await menuPage.locator(".track-card").first().waitFor({ state: "visible", timeout: 30000 });
-  assert.equal(await menuPage.locator(".track-card").count(), 4, "leaving a race must land back on the track picker");
+  assert.equal(await menuPage.locator(".track-card").count(), TRACKS.length, "leaving a race must land back on the track picker");
   assert.ok(await menuPage.locator("#start-button").isVisible());
   await menuPage.close();
 

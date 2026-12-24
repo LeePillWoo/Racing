@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { loadRapier, PhysicsWorld } from "../physics/PhysicsWorld";
 import { TrackPath } from "../track/TrackPath";
 import { DEFAULT_TRACK, TrackDef } from "../track/TrackCatalog";
-import { buildRoadMesh } from "../track/RoadMesh";
+import { buildRoadMesh, cameraBounds } from "../track/RoadMesh";
 import { buildEnvironment, EnvironmentHandles } from "../track/Environment";
 import { buildGroundCollider } from "../track/TrackColliders";
 import { Vehicle } from "../vehicle/Vehicle";
@@ -144,6 +144,7 @@ export class Game {
     onProgress(0.25, `${this.track.name} 서킷 생성 중`);
     this.path = new TrackPath(this.track);
     this.racingLine = new RacingLine(this.path);
+    this.chaseCamera.keepInside = cameraBounds(this.path);
     if (!this.city) this.scene.add(buildRoadMesh(this.path));
     this.scene.add(this.skidMarks.mesh);
     this.scene.add(this.tireSmoke.points, this.streaks.lines);

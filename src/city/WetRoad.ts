@@ -3,6 +3,7 @@ import type { Quality } from "../core/Quality";
 import { TrackPath } from "../track/TrackPath";
 import { BARRIER_GAP } from "../track/RoadMesh";
 import { createWetNoise } from "./CityTextures";
+import type { Districts } from "./Districts";
 
 /** Objects on this layer show up in the wet road. Anything lying on the road itself must not. */
 export const REFLECTED = 1;
@@ -27,6 +28,8 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform sampler2D mirror;
 uniform sampler2D noiseMap;
+uniform sampler2D districtMap; // along the lap: light spilling onto the road, and street lamp strength
+uniform vec4 water;     // open water where dot(xz, xy) > z; w is 0 when there is none
 uniform vec2 resolution;
 uniform vec3 fogColor;
 uniform float fogDensity;
@@ -84,10 +87,10 @@ void main() {
   #ifdef ROAD
     float along = vRoad.y;
     float index = floor(along / ${LAMP_SPACING.toFixed(1)});
-    light += (lampPool(index, vRoad) + lampPool(index + 1.0, vRoad) + lampPool(index - 1.0, vRoad)) * 5.0;
-    // Colour spilling out of the shopfronts, drifting between pink and cyan down the street.
-    float drift = texture2D(noiseMap, vec2(along * 0.0019, 0.3)).b;
-    light += mix(vec3(0.95, 0.10, 0.62), vec3(0.05, 0.62, 0.95), smoothstep(0.35, 0.62, drift)) * smoothstep(0.0, halfWidth + 4.0, across) * 1.5;
+    vec4 district = texture2D(districtMap, vec2(along / lapLength, 0.5));
+    light += (lampPool(index, vRoad) + lampPool(index + 1.0, vRoad) + lampPool(index - 1.0, vRoad)) * 5.0 * district.a;
+    // Colour spilling out of the shopfronts; under a roof it comes from straight above instead.
+    light += district.rgb * mix(1.9, smoothstep(0.0, halfWidth + 4.0, across) * 1.7, min(1.0, district.a * 1.3));
     float worn = 0.45 + grain.a * 0.75;
     float dash = smoothstep(0.0, 0.3, fract(along / 9.0) * 9.0) * (1.0 - smoothstep(3.7, 4.0, fract(along / 9.0) * 9.0));
     float paint = line(across - halfWidth + 0.35, 0.07) + line(across - halfWidth / 3.0, 0.06) * dash;
@@ -101,9 +104,13 @@ void main() {
     surface = mix(surface, vec3(0.042, 0.044, 0.056) * (0.6 + grain.a * 0.7), smoothstep(halfWidth, halfWidth + 0.06, across));
     surface = mix(surface, vec3(0.16, 0.15, 0.17), line(across - halfWidth - 0.12, 0.10));
   #else
+    float sea = step(water.z, dot(ground, water.xy)) * water.w;
     vec2 slab = abs(fract(ground / 1.6) - 0.5);
     surface *= 1.3 - smoothstep(0.475, 0.49, max(slab.x, slab.y)) * 0.8;
     light += vec3(0.42, 0.22, 0.55);
+    // Past the quay it is all one puddle, with a swell on it.
+    puddle = max(puddle, sea);
+    surface = mix(surface, vec3(0.004, 0.010, 0.016), sea);
   #endif
 
   // The player's own headlights on the road ahead.
@@ -119,6 +126,12 @@ void main() {
 
   // --- the street, upside down ---
   vec2 slope = (grain.rg - 0.5) * mix(0.085, 0.010, puddle);
+  #ifndef ROAD
+    if (sea > 0.5) {
+      vec2 swell = texture2D(noiseMap, ground * 0.021 + time * vec2(0.012, 0.007)).ba + texture2D(noiseMap, ground * 0.055 - time * vec2(0.010, 0.016)).ba - 1.0;
+      slope = swell * vec2(0.035, 0.075);
+    }
+  #endif
   #ifdef RIPPLES
     if (range < 34.0) slope += (ripple(ground * 1.9, time * 1.5) + ripple(ground * 1.3 + 7.7, time * 1.2)) * 0.012 * (0.25 + puddle) * (1.0 - range / 34.0);
   #endif
@@ -150,14 +163,16 @@ export class WetRoad {
   private readonly mirrorCamera = new THREE.PerspectiveCamera();
   private readonly uniforms: Record<string, THREE.IUniform>;
 
-  constructor(path: TrackPath, private readonly quality: Quality, fog: THREE.FogExp2) {
+  constructor(path: TrackPath, private readonly quality: Quality, fog: THREE.FogExp2, districts: Districts) {
     this.group.name = "wet-road";
     this.target = new THREE.WebGLRenderTarget(4, 4, {
       type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
     });
     this.mirrorCamera.layers.set(REFLECTED);
     this.mirrorCamera.matrixAutoUpdate = this.mirrorCamera.matrixWorldAutoUpdate = false;
+    const water = path.def.city?.water;
     this.uniforms = {
+      districtMap: { value: districts.lightMap() }, water: { value: new THREE.Vector4(water?.nx, water?.nz, water?.reach, water ? 1 : 0) },
       mirror: { value: this.target.texture }, noiseMap: { value: createWetNoise() }, resolution: { value: new THREE.Vector2(1, 1) },
       fogColor: { value: fog.color }, fogDensity: { value: fog.density }, time: { value: 0 },
       halfWidth: { value: path.halfWidth }, lapLength: { value: path.totalLength },

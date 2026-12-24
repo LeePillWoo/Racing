@@ -29,20 +29,40 @@ export interface Quality {
   shadows: boolean;
   /** Opponents use the full car model rather than the light one. */
   detailedRivals: boolean;
+  /** What the city spends. The streets are built the same on every setting; this is what gets drawn. */
+  city: CityDetail;
+}
+
+export interface CityDetail {
+  /** Metres within which balconies, air conditioners, cables and people are drawn. */
+  range: number;
+  /** Whether those small things show in the wet road too. */
+  mirrored: boolean;
+  /** Metres within which buildings show in the wet road. Beyond it the haze has most of them anyway. */
+  mirrorRange: number;
+  /** Windows with rooms behind them rather than on the surface. */
+  interiors: boolean;
+  /** A reflection probe for each district, rather than one for the lap. */
+  probes: boolean;
+  /** Lights of air traffic and searchlights over the roofs. */
+  skyTraffic: boolean;
 }
 
 export const QUALITIES: Record<QualityId, Quality> = {
   low: {
     id: "low", label: "낮음", renderScale: 0.6, post: false, samples: 0, bloomScale: 0, reflectionScale: 0.4,
     reflectCars: false, streakTaps: 2, ripples: false, raindrops: 700, spray: 0.4, shadows: false, detailedRivals: false,
+    city: { range: 85, mirrored: false, mirrorRange: 150, interiors: false, probes: false, skyTraffic: false },
   },
   medium: {
     id: "medium", label: "보통", renderScale: 0.7, post: true, samples: 0, bloomScale: 0.25, reflectionScale: 0.45,
     reflectCars: true, streakTaps: 3, ripples: false, raindrops: 1600, spray: 0.7, shadows: true, detailedRivals: false,
+    city: { range: 150, mirrored: false, mirrorRange: 210, interiors: false, probes: true, skyTraffic: true },
   },
   high: {
     id: "high", label: "높음", renderScale: 1, post: true, samples: 4, bloomScale: 0.5, reflectionScale: 0.5,
     reflectCars: true, streakTaps: 5, ripples: true, raindrops: 3600, spray: 1, shadows: true, detailedRivals: true,
+    city: { range: 300, mirrored: true, mirrorRange: 340, interiors: true, probes: true, skyTraffic: true },
   },
 };
 

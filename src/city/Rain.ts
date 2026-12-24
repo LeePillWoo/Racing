@@ -13,6 +13,8 @@ export class Rain {
   readonly lines: THREE.LineSegments;
   private readonly uniforms = {
     time: { value: 0 }, centre: { value: new THREE.Vector3() }, motion: { value: new THREE.Vector3() }, box: { value: BOX },
+    // Mouth of the nearest tunnel: a point on it, and the way out. No drops are drawn behind it.
+    mouth: { value: new THREE.Vector3() }, out_: { value: new THREE.Vector3() },
   };
   private readonly last = new THREE.Vector3();
   private primed = false;
@@ -32,7 +34,7 @@ export class Rain {
       vertexShader: /* glsl */ `
         attribute float tail;
         uniform float time;
-        uniform vec3 centre, motion, box;
+        uniform vec3 centre, motion, box, mouth, out_;
         varying float vAlpha;
         void main() {
           vec3 drop = position + vec3(time * 1.5, -time * ${FALL.toFixed(1)}, time * 0.8);
@@ -41,6 +43,7 @@ export class Rain {
           vec3 streak = vec3(1.5, -${FALL.toFixed(1)}, 0.8) - motion;
           float far = distance(drop, cameraPosition);
           vAlpha = (1.0 - tail) * 0.30 * smoothstep(1.2, 4.0, far) * (1.0 - smoothstep(15.0, 23.0, far));
+          vAlpha *= step(0.0, dot(drop - mouth, out_));
           gl_Position = projectionMatrix * viewMatrix * vec4(drop - streak * tail * 0.026, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -53,6 +56,18 @@ export class Rain {
     }));
     this.lines.frustumCulled = false;
     this.lines.renderOrder = 20;
+  }
+
+  /** Keeps the rain out of tunnels. */
+  shelter(inside: boolean, mouths: readonly { at: THREE.Vector3; out: THREE.Vector3 }[], eye: THREE.Vector3): void {
+    let nearest = Infinity;
+    for (const { at, out } of mouths) {
+      const distance = at.distanceTo(eye);
+      if (distance < nearest) { nearest = distance; this.uniforms.mouth.value.copy(at); this.uniforms.out_.value.copy(out); }
+    }
+    // Far from a mouth its plane means nothing: outside everything is wet, inside nothing is.
+    if (nearest > 45) this.uniforms.out_.value.set(0, 0, 0);
+    this.lines.visible = !inside || nearest <= 45;
   }
 
   update(dt: number, elapsed: number, camera: THREE.Camera): void {

@@ -10,6 +10,17 @@ export function barrierOffset(path: TrackPath): number {
   return path.halfWidth + BARRIER_GAP;
 }
 
+/** Pulls a point that has left the road back to just inside the barriers. Its height stays. */
+export function cameraBounds(path: TrackPath): (point: THREE.Vector3) => void {
+  const reach = barrierOffset(path) - 0.6;
+  return point => {
+    const { u, distance } = path.projectPoint(point);
+    if (distance <= reach) return;
+    const { x, z } = path.frameAtDistance(u).point, share = reach / distance;
+    point.x = x + (point.x - x) * share; point.z = z + (point.z - z) * share;
+  };
+}
+
 /** Shared sampled barrier segments keep visible walls and collision shapes aligned. */
 export function barrierSegments(path: TrackPath): { a: THREE.Vector3; b: THREE.Vector3 }[] {
   const result: { a: THREE.Vector3; b: THREE.Vector3 }[] = [];

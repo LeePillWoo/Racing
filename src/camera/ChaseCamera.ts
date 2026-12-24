@@ -42,7 +42,8 @@ export class ChaseCamera {
   /** 0 standing still, 1 at full speed, above 1 on the boost. */
   rush = 0;
 
-  constructor(private readonly camera: THREE.PerspectiveCamera, private view: ViewId = "chase") {}
+  /** `keepInside` pulls a point back between the walls: a car knocked round would swing the long boom through one. */
+  constructor(private readonly camera: THREE.PerspectiveCamera, private view: ViewId = "chase", public keepInside?: (point: THREE.Vector3) => void) {}
 
   setMotion(motion: Motion): void { this.lively = motion === "calm" ? 0 : 1; }
 
@@ -121,6 +122,7 @@ export class ChaseCamera {
     this.position.x = damp(this.position.x, wanted.x, 10, dt);
     this.position.y = damp(this.position.y, wanted.y, 8, dt);
     this.position.z = damp(this.position.z, wanted.z, 10, dt);
+    this.keepInside?.(this.position);
 
     const target = pos.clone().addScaledVector(forward, 9); target.y += rig.lookUp;
     target.addScaledVector(velocity, 0.75 / 12).addScaledVector(left, this.slide * 1.6);

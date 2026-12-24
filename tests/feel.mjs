@@ -12,6 +12,11 @@ const { DEFAULT_VEHICLE_CONFIG } = await import("../src/vehicle/VehicleConfig.ts
 const { ExhaustFlame } = await import("../src/vfx/ExhaustFlame.ts");
 const { Streaks } = await import("../src/vfx/Streaks.ts");
 const { ChaseCamera } = await import("../src/camera/ChaseCamera.ts");
+const { cameraBounds, barrierOffset } = await import("../src/track/RoadMesh.ts");
+const { TRACKS } = await import("../src/track/TrackCatalog.ts");
+const { TrackPath } = await import("../src/track/TrackPath.ts");
+const { buildGroundCollider } = await import("../src/track/TrackColliders.ts");
+const { HEADROOM } = await import("../src/city/Structures.ts");
 const { loadGarage, paintId, paintName, paintsOf, saveGarage, chosenCar } = await import("../src/core/Garage.ts");
 
 await loadCarModels(CAR_STYLES.map(style => {
@@ -177,6 +182,30 @@ check("a car at rest stands where the garage and the boost's glow take the road 
     assert.ok(Math.abs(road - roadHeight(vehicle.config)) < 0.02, `${car.id}: road ${road.toFixed(3)} / ${roadHeight(vehicle.config).toFixed(3)}`);
     const glow = vehicle.meshes.root.getObjectByName("spill").getWorldPosition(new THREE.Vector3()).y;
     assert.ok(glow > 0 && glow < 0.08, `${car.id}: the glow lies ${glow.toFixed(3)} over the road`);
+  }
+});
+check("knocked about in the city, no view goes through a wall or a ceiling", () => {
+  for (const track of TRACKS.filter(track => track.scenery === "city")) {
+    const path = new TrackPath(track), kerb = barrierOffset(path), physics = new PhysicsWorld(rapier);
+    buildGroundCollider(rapier, physics.world, path);
+    for (const { from, kind } of track.city.districts) {
+      const at = path.frameAtDistance((from + 0.06) * path.totalLength), config = configFor(CARS[0]), spot = at.point.clone().setY(config.spawnHeight);
+      const vehicle = new Vehicle(rapier, physics.world, new THREE.Scene(), spot, Math.atan2(at.tangent.x, at.tangent.z), "#fff", config, CARS[0]);
+      const views = ["chase", "far", "bonnet", "driver"].map(view => {
+        const camera = new THREE.PerspectiveCamera(56, 16 / 9), chase = new ChaseCamera(camera, view, cameraBounds(path));
+        chase.snapTo(vehicle); return { view, camera, chase };
+      });
+      // Flat out into one wall, then backwards into the other.
+      for (let t = 0; t < 7; t += 1 / 60) {
+        physics.step(1 / 60, dt => vehicle.physicsStep(dt, { ...idle, ...(t < 3 ? { throttle: 1, steer: 1 } : t < 3.6 ? { steer: -1, handbrake: true } : { brake: 1, steer: -1 }) }));
+        vehicle.syncVisuals();
+        for (const { view, camera, chase } of views) {
+          chase.update(1 / 60, vehicle);
+          const { distance } = path.projectPoint(camera.position);
+          assert.ok(distance < kerb && camera.position.y < HEADROOM - 0.7, `${track.id} ${kind} ${view}: ${distance.toFixed(1)} of ${kerb.toFixed(1)} m out, ${camera.position.y.toFixed(1)} m up`);
+        }
+      }
+    }
   }
 });
 console.log(`Completed ${count} feel checks.`);
