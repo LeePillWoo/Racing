@@ -5,7 +5,7 @@ import { ExhaustFlame } from "../vfx/ExhaustFlame";
 import { Drivetrain } from "./Drivetrain";
 import { DriftSystem } from "./DriftSystem";
 import { findWallContact } from "./WallBounce";
-import { buildCarMesh, CarMeshSet } from "./CarMesh";
+import { buildCarMesh, CarMeshSet, VISIBLE_STEER } from "./CarMesh";
 import { CarModel, DEFAULT_CAR } from "./CarCatalog";
 import { BROKEN_WHEEL_GRIP, BROKEN_WING_GRIP, CarPart, DamageModel, LOOSE_WHEEL_GRIP, LOOSE_WING_GRIP, WHEEL_PARTS } from "./Damage";
 import { clamp, damp, lerp, smoothstep } from "../utils/MathUtils";
@@ -577,7 +577,7 @@ export class Vehicle {
       const wheelMesh = this.meshes.wheels[i];
       wheelMesh.position.set(Math.sign(local.x) * this.meshes.trackHalfWidth, this.config.connectionPointY - susLength, local.z);
 
-      const steer = this.controller.wheelSteering(i) ?? 0;
+      const steer = (this.controller.wheelSteering(i) ?? 0) * VISIBLE_STEER;
       const spin = this.wheelSpin[i];
       const qSteer = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), steer);
       const qSpin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), spin);
