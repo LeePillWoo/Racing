@@ -218,8 +218,12 @@ export function createShopAtlas(): ShopAtlas {
       ctx.fillStyle = "#0c0d15"; ctx.fillRect(x, y, w, row);
       if (shut) {
         for (let k = 54; k < row; k += 8) { ctx.fillStyle = k % 16 === 6 ? "#1c2030" : "#141724"; ctx.fillRect(x + 8, y + k, w - 16, 7); }
-        ctx.lineWidth = 7; ctx.lineJoin = "round"; ctx.strokeStyle = pick(goods) + "88"; ctx.beginPath(); ctx.moveTo(x + 36, y + 190);
-        for (let i = 1; i < 8; i++) ctx.quadraticCurveTo(x + 20 + i * (w - 60) / 8, y + 100 + rand() * 50, x + 36 + i * (w - 60) / 8, y + 140 + rand() * 70); ctx.stroke();
+        // Spray paint: a fish skeleton. Kept well away from arches, ticks and stripes, which read as somebody's logo.
+        ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.strokeStyle = pick(["#ff8ad088", "#4ec7ff88", "#7dff9e88", "#c0a8ff88"]);
+        const mx = x + w / 2, my = y + 155; ctx.beginPath(); ctx.moveTo(mx - 70, my); ctx.lineTo(mx + 46, my);
+        for (let i = 0; i < 5; i++) { const reach = 30 - i * 4; ctx.moveTo(mx + 24 - i * 19, my - reach); ctx.lineTo(mx + 12 - i * 19, my + reach); }
+        ctx.moveTo(mx + 46, my - 24); ctx.lineTo(mx + 84, my); ctx.lineTo(mx + 46, my + 24); ctx.closePath();
+        ctx.moveTo(mx - 70, my); ctx.lineTo(mx - 92, my - 22); ctx.moveTo(mx - 70, my); ctx.lineTo(mx - 92, my + 22); ctx.stroke();
       } else {
         // Back wall lit from the ceiling, the stock, then the glass front with its frame and posters.
         const g = ctx.createLinearGradient(0, y + 50, 0, y + row); g.addColorStop(0, light); g.addColorStop(0.22, kind.wall); g.addColorStop(1, "#120b12");
