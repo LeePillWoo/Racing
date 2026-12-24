@@ -1,7 +1,8 @@
 """NOCTIS: a low, wide mid-engined night racer with the driver sat on the centreline. An original design; it copies no real car."""
 import math
-from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, curve, foil, join, lerp, tube, wheel, wheel_well)
+from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, curve, display, foil, join, lerp, splitter, steering_wheel, tube, wheel, wheel_well)
 
+COLOURS = ("#5a1fa8", "#19e3ff")
 TRACK = 0.985
 ARCH = 0.525
 
@@ -56,33 +57,7 @@ def cockpit(shell, canopy, n):
     part.grid([[(x, h - 0.05 * (x / 0.8) ** 2, f - 0.10 * (x / 0.8) ** 2) for x in across] for h, f in ((-0.066, 0.726), (-0.072, 0.724))], "neon")
     hood = [[(x, 0.030 - 0.9 * abs(x) ** 2.4 + dh, f) for x in (lerp(-0.19, 0.19, i / 12) for i in range(13))] for dh, f in ((-0.05, 0.90), (0.0, 0.82), (0.0, 0.68), (-0.012, 0.68), (-0.012, 0.80))]
     part.grid(hood, "carbon")
-    part.prism([(-0.085, 0.715), (0.012, 0.745), (0.012, 0.752), (-0.085, 0.722)], -0.165, 0.165, "glass")
-    # Lit segments on the display, like a rev strip over two readouts.
-    for k in range(12):
-        x = -0.138 + k * 0.025
-        part.grid([[(x, h, f), (x + 0.017, h, f)] for h, f in ((-0.012, 0.7365), (0.000, 0.7402))], "neon" if k < 9 else "lamp")
-    for x0, x1 in ((-0.135, -0.045), (0.045, 0.135)):
-        for k in range(3):
-            h = -0.035 - k * 0.014
-            part.grid([[(x, h + dh, 0.7295 - k * 0.0043 + dh * 0.31) for x in (x0, lerp(x0, x1, 0.95 - 0.25 * k))] for dh in (0, 0.005)], "light")
-    return part.build()
-
-
-def steering():
-    """A flat-bottomed wheel, centred on its hub, facing back along -f. The game tilts and turns it."""
-    part = Part("steering")
-    rim = []
-    for i in range(41):
-        a = 2 * math.pi * i / 40
-        x, h = 0.168 * math.sin(a), 0.150 * math.cos(a)
-        rim.append((x, max(h, -0.108), 0))
-    tube(part, rim, 0.0145, "rubber", 10, up=(0, 0, 1))
-    for side in (1, -1):
-        part.prism([(-0.020, -0.004), (0.022, -0.004), (0.022, 0.012), (-0.020, 0.012)], side * 0.03, side * 0.160, "metal")
-        part.prism([(-0.022, 0.026), (0.052, 0.026), (0.060, 0.034), (-0.022, 0.034)], side * 0.070, side * 0.135, "carbon")
-        part.prism([(0.002, -0.009), (0.008, -0.009), (0.008, -0.003), (0.002, -0.003)], side * 0.075, side * 0.125, "neon")
-    part.prism([(-0.052, -0.014), (0.040, -0.014), (0.046, 0.016), (-0.058, 0.016)], -0.058, 0.058, "carbon")
-    part.prism([(-0.110, -0.004), (-0.050, -0.004), (-0.050, 0.010), (-0.110, 0.010)], -0.016, 0.016, "metal")
+    display(part, 0, 0, 0.735)
     return part.build()
 
 
@@ -190,16 +165,11 @@ def build(d):
 
     # --- pieces that crash damage takes off ---------------------------------------------------
     front = Part("front")
-    for lift, inset, kind in ((-0.905, 0.0, "carbon"),):
-        edge = shell.ring(True, 0.62, -0.80, n(8))
-        rows = [[(x * grow, lift + dh, f + push * (1 - (x / 1.25) ** 2)) for x, f in edge] for grow, push, dh in
-                ((0.80, -0.20, 0.022), (1.03, 0.085, 0.022), (1.045, 0.100, 0.010), (1.03, 0.085, 0.0), (0.80, -0.20, 0.0))]
-        for side in (1, -1):
-            front.grid([[(side * x, h, f) for x, h, f in row] for row in rows], kind)
+    splitter(front, shell, steps=n(8))
     for side in (1, -1):
         front.prism([(-0.90, 2.02), (-0.70, 1.98), (-0.74, 2.16), (-0.90, 2.30)], side * 1.045, side * 1.062, "carbon")
         for h, reach in ((-0.60, 0.13), (-0.70, 0.16)):
-            root = shell.flank_x(2.14, h)
+            root = shell.flank_at(2.14, h)
             front.grid([[(side * (root - 0.03), h + 0.05, 2.02), (side * (root + reach), h + 0.075, 2.00)],
                         [(side * (root - 0.05), h, 2.28), (side * (root + reach * 0.35), h, 2.22)]], "carbon")
     shell.belt(front, True, 0.05, -0.788, -0.774, "neon", 0.012, (0.30, 1), b)
@@ -222,6 +192,6 @@ def build(d):
     wheel(hub, 0.335, density=d)
     parts = [body, front.build(), rear.build(), hub.build()]
     if d >= 1:
-        parts += [cockpit(shell, canopy, n), steering()]
-    return parts, {"track": TRACK, "exhaust": [0, -0.47, -2.52], "driver": [0, 0.275, 0.02], "bonnet": [0, 0.34, 0.95],
+        parts += [cockpit(shell, canopy, n), steering_wheel("flat", "neon")]
+    return parts, {"track": TRACK, "exhaust": [0.155, -0.47, -2.52], "driver": [0, 0.275, 0.02], "bonnet": [0, 0.34, 0.95],
                    "steering": [0, -0.060, 0.50, 22]}
