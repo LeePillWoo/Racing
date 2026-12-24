@@ -1,248 +1,27 @@
 import * as THREE from "three";
 import type { Quality } from "../core/Quality";
+import type { DistrictKind } from "../track/TrackCatalog";
 import { TrackPath } from "../track/TrackPath";
-import { barrierOffset, barrierSegments } from "../track/RoadMesh";
 import type { EnvironmentHandles, ViewContext } from "../track/Environment";
 import { createSoftDotTexture } from "../utils/Textures";
-import { Cell, FACADE, FACADE_STYLES, SHOP, createFacadeTexture, createShopTexture, createSignAtlas, seeded } from "./CityTextures";
+import { Batch, CHUNK, Site, glow, wall } from "./Batch";
+import { CityUniforms, cityMaterials } from "./CityMaterials";
+import { ShopAtlas, SignAtlas, createShopAtlas, createSignAtlas, seeded } from "./CityTextures";
+import { CityDetail, Districts, cityDetail } from "./Districts";
 import { Rain } from "./Rain";
-import { LAMP_SPACING, REFLECTED, WetRoad } from "./WetRoad";
+import { CityPlanner, Halo, buildSkyline, buildStreets } from "./Streets";
+import { RAIL_HEIGHT, buildStructures, reserve } from "./Structures";
+import { REFLECTED, WetRoad } from "./WetRoad";
 
-/** Geometry is batched into runs of the lap this long, so whatever is behind you is not drawn. */
-const CHUNK = 110;
-const SIDEWALK = 4;
-const NEON = ["#ff2d95", "#19e3ff", "#8b5cff", "#ff8a2b", "#2bffb4"];
-
-type Kind = "facade0" | "facade1" | "facade2" | "shop" | "sign" | "solid";
-type V3 = [number, number, number];
-
-/** Collects quads per material and per stretch of road, then turns each pile into one mesh. */
-class Batch {
-  private readonly piles = new Map<string, { kind: Kind; position: number[]; uv: number[]; color: number[]; index: number[] }>();
-
-  quad(kind: Kind, chunk: number, corners: [V3, V3, V3, V3], uv: Cell, low: THREE.Color, high = low): void {
-    const key = kind + ":" + chunk;
-    let pile = this.piles.get(key);
-    if (!pile) this.piles.set(key, pile = { kind, position: [], uv: [], color: [], index: [] });
-    const v = pile.position.length / 3;
-    for (const corner of corners) pile.position.push(...corner);
-    pile.uv.push(uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]);
-    for (const c of [low, low, high, high]) pile.color.push(c.r, c.g, c.b);
-    pile.index.push(v, v + 1, v + 2, v, v + 2, v + 3);
-  }
-
-  /** The four walls of an upright box, and its underside when it hangs over the road. */
-  box(chunk: number, centre: THREE.Vector3, along: THREE.Vector3, across: THREE.Vector3, size: V3, y0: number, color: THREE.Color, high = color, lid = false): void {
-    const corner = (a: number, c: number, y: number): V3 => {
-      const p = centre.clone().addScaledVector(along, a * size[0] / 2).addScaledVector(across, c * size[2] / 2);
-      return [p.x, y, p.z];
-    };
-    const y1 = y0 + size[1], ring: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    ring.forEach(([a, c], i) => {
-      const [b, d] = ring[(i + 1) % 4];
-      this.quad("solid", chunk, [corner(a, c, y0), corner(b, d, y0), corner(b, d, y1), corner(a, c, y1)], [0, 0, 1, 1], color, high);
-    });
-    if (lid) for (const y of [y0, y1]) this.quad("solid", chunk, [corner(-1, -1, y), corner(1, -1, y), corner(1, 1, y), corner(-1, 1, y)], [0, 0, 1, 1], color);
-  }
-
-  build(materials: Record<Kind, THREE.Material>): THREE.Group {
-    const group = new THREE.Group();
-    group.name = "city-blocks";
-    for (const pile of this.piles.values()) {
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(pile.position, 3));
-      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(pile.uv, 2));
-      geometry.setAttribute("color", new THREE.Float32BufferAttribute(pile.color, 3));
-      geometry.setIndex(pile.index);
-      const mesh = new THREE.Mesh(geometry, materials[pile.kind]);
-      mesh.layers.enable(REFLECTED);
-      group.add(mesh);
-    }
-    return group;
-  }
-}
-
-/** Footprint of a building on the ground, for keeping them off the road and off each other. */
-interface Plot { centre: THREE.Vector3; along: THREE.Vector3; across: THREE.Vector3; w: number; d: number }
-
-function overlap(a: Plot, b: Plot): boolean {
-  const gap = b.centre.clone().sub(a.centre);
-  for (const axis of [a.along, a.across, b.along, b.across]) {
-    const reach = (p: Plot): number => Math.abs(p.along.dot(axis)) * p.w / 2 + Math.abs(p.across.dot(axis)) * p.d / 2;
-    if (Math.abs(gap.dot(axis)) > reach(a) + reach(b)) return false;
-  }
-  return true;
-}
-
-const lit = (hex: string, strength: number): THREE.Color => new THREE.Color(hex).multiplyScalar(strength);
-
-function buildBlocks(path: TrackPath): { group: THREE.Group; lamps: THREE.Vector3[]; halos: { at: THREE.Vector3; color: THREE.Color; size: number }[] } {
-  const batch = new Batch(), rand = seeded(2077), signs = createSignAtlas(), wall = barrierOffset(path), length = path.totalLength;
-  const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)];
-  const halos: { at: THREE.Vector3; color: THREE.Color; size: number }[] = [];
-  const plots: Plot[] = [];
-  const UP = new THREE.Vector3(0, 1, 0);
-
-  const clear = (plot: Plot, margin: number): boolean => {
-    for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) {
-      const p = plot.centre.clone().addScaledVector(plot.along, i * plot.w / 4).addScaledVector(plot.across, j * plot.d / 2);
-      if (path.projectPoint(p).distance < wall + margin) return false;
-    }
-    return !plots.some(other => overlap(plot, other));
-  };
-
-  /** A vertical panel in front of a wall. `face` is the way it looks. */
-  const panel = (kind: Kind, chunk: number, at: THREE.Vector3, side: THREE.Vector3, w: number, h: number, uv: Cell, low: THREE.Color, high = low): void => {
-    const a = at.clone().addScaledVector(side, -w / 2), b = at.clone().addScaledVector(side, w / 2);
-    batch.quad(kind, chunk, [[a.x, at.y - h / 2, a.z], [b.x, at.y - h / 2, b.z], [b.x, at.y + h / 2, b.z], [a.x, at.y + h / 2, a.z]], uv, low, high);
-  };
-
-  const tower = (chunk: number, plot: Plot, y0: number, y1: number, style: number, tint: THREE.Color, front: boolean): void => {
-    const kind = ("facade" + style) as Kind;
-    const u0 = Math.floor(rand() * FACADE.bays) / FACADE.bays, v0 = Math.floor(rand() * FACADE.floors) / FACADE.floors;
-    const at = (a: number, c: number, y: number): V3 => {
-      const p = plot.centre.clone().addScaledVector(plot.along, a * plot.w / 2).addScaledVector(plot.across, c * plot.d / 2);
-      return [p.x, y, p.z];
-    };
-    // Street glow climbs the lower floors, then the tower fades into the murk.
-    const levels = [y0, Math.min(y1, y0 + 14), y1], shade = front ? [1.05, 0.75, 0.6] : [0.7, 0.7, 0.55];
-    const ring: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    ring.forEach(([a, c], i) => {
-      const [b, d] = ring[(i + 1) % 4], span = i % 2 ? plot.d : plot.w;
-      for (let k = 0; k < 2; k++) {
-        if (levels[k + 1] <= levels[k]) continue;
-        batch.quad(kind, chunk, [at(a, c, levels[k]), at(b, d, levels[k]), at(b, d, levels[k + 1]), at(a, c, levels[k + 1])],
-          [u0, v0 + levels[k] / FACADE.height, u0 + Math.max(1, Math.round(span / FACADE.width * FACADE.bays)) / FACADE.bays, v0 + levels[k + 1] / FACADE.height],
-          tint.clone().multiplyScalar(shade[k]), tint.clone().multiplyScalar(shade[k + 1]));
-      }
-    });
-  };
-
-  const TINTS = ["#ffffff", "#cfd8ff", "#ffd9ec", "#c9f3ff", "#e9d8ff"];
-  for (const side of [1, -1]) {
-    // --- front row: shops at the bottom, flats and offices above, signs hung over the pavement ---
-    for (let u = 4; u < length - 4;) {
-      const w = 15 + rand() * 13, d = 13 + rand() * 7, mid = u + w / 2, f = path.frameAtDistance(mid), chunk = Math.floor(mid / CHUNK);
-      const across = f.right.clone().multiplyScalar(side);
-      // Which way is "to the right" for someone in the street looking at this wall; lettering runs that way.
-      const reading = f.tangent.clone().multiplyScalar(side);
-      const plot: Plot = { centre: f.point.clone().addScaledVector(across, wall + SIDEWALK + d / 2), along: f.tangent, across, w, d };
-      if (!clear(plot, 2.4)) { u += 6; continue; }
-      plots.push(plot);
-      const height = 16 + rand() ** 1.6 * 46, style = Math.floor(rand() * FACADE_STYLES), tint = new THREE.Color(pick(TINTS));
-      tower(chunk, plot, 0, height, style, tint, true);
-      if (height > 34 && rand() < 0.7) tower(chunk, { ...plot, w: w * 0.68, d: d * 0.68 }, height, height + 10 + rand() * 26, style, tint, false);
-
-      const face = plot.centre.clone().addScaledVector(across, -d / 2);
-      const front = (along: number, out: number, y: number): THREE.Vector3 => face.clone().addScaledVector(f.tangent, along).addScaledVector(across, -out).setY(y);
-      // Shops, standing half a metre proud of the wall, with a lit soffit line above them.
-      const row = Math.floor(rand() * SHOP.rows), s0 = rand();
-      panel("shop", chunk, front(0, 0.5, SHOP.height / 2), reading, w, SHOP.height,
-        [s0, 1 - (row + 1) / SHOP.rows + 0.004, s0 + w / SHOP.width, 1 - row / SHOP.rows - 0.004], lit("#ffffff", 0.92));
-      const accent = pick(NEON);
-      batch.box(chunk, front(0, 0.4, 0), f.tangent, across, [w, 0.14, 0.5], SHOP.height + 0.05, lit(accent, 3.2));
-      if (rand() < 0.5) halos.push({ at: front(0, 1.2, 3), color: lit(accent, 0.05), size: 13 });
-
-      // Blade signs stick out over the pavement, square to the traffic.
-      const blades = 1 + Math.floor(rand() * 3);
-      for (let i = 0; i < blades; i++) {
-        const h = 4.4 + rand() * 4.6, bw = h * 0.25, y = SHOP.height + 1.4 + h / 2 + rand() * Math.max(0, Math.min(height, 26) - h - 7);
-        const at = front((i + 0.5) / blades * w - w / 2 + (rand() - 0.5) * 2, 0.55 + bw / 2, y);
-        const uv = pick(signs.blades), power = lit("#ffffff", 1.15 + rand() * 0.7);
-        panel("sign", chunk, at.clone().addScaledVector(f.tangent, -0.16), across.clone().multiplyScalar(-side), bw, h, uv, power);
-        panel("sign", chunk, at.clone().addScaledVector(f.tangent, 0.16), across.clone().multiplyScalar(side), bw, h, uv, power);
-        batch.box(chunk, at, f.tangent, across, [0.3, h, bw], y - h / 2, lit("#0b0c16", 1));
-      }
-      const extra = rand();
-      if (height > 24 && extra < 0.34) {
-        // LED screen across the front.
-        const sw = Math.min(w * 0.82, 15), sh = sw * 0.62, y = 11 + sh / 2 + rand() * Math.max(0, height - sh - 14);
-        panel("sign", chunk, front(0, 0.7, y), reading, sw, sh, pick(signs.screens), lit("#ffffff", 1.05));
-        batch.box(chunk, front(0, 0.35, y), f.tangent, across, [sw + 0.5, sh + 0.5, 0.5], y - sh / 2 - 0.25, lit("#10121f", 1));
-        halos.push({ at: front(0, 3, y), color: lit(pick(NEON), 0.045), size: 26 });
-      } else if (extra < 0.62) {
-        const bw = Math.min(w * 0.8, 11);
-        panel("sign", chunk, front(0, 0.62, SHOP.height + 1.9), reading, bw, bw / 4, pick(signs.boards), lit("#ffffff", 1.4));
-      }
-      if (rand() < 0.55) {
-        // Light tubes up the corners and along the parapet: the outline is what reads at 200 km/h.
-        const tube = lit(pick(NEON), 2.6);
-        for (const a of [-1, 1]) batch.box(chunk, front(a * (w / 2 - 0.1), 0.12, 0), f.tangent, across, [0.16, height - SHOP.height, 0.16], SHOP.height, tube);
-        batch.box(chunk, front(0, 0.12, 0), f.tangent, across, [w, 0.18, 0.18], height, tube);
-      }
-      u += w + (rand() < 0.2 ? 3.5 : 0.5);
-    }
-    // --- back row: tall silhouettes that close the sky over the street ---
-    for (let u = 0; u < length; u += 34) {
-      const f = path.frameAtDistance(u + 17), across = f.right.clone().multiplyScalar(side), w = 20 + rand() * 12, d = 18 + rand() * 8;
-      const plot: Plot = { centre: f.point.clone().addScaledVector(across, wall + 27 + rand() * 16 + d / 2), along: f.tangent, across, w, d };
-      if (!clear(plot, 6)) continue;
-      plots.push(plot);
-      const height = 58 + rand() ** 1.4 * 95, style = 1 + Math.floor(rand() * 2), tint = new THREE.Color(pick(TINTS)), chunk = Math.floor((u + 17) / CHUNK) % Math.ceil(length / CHUNK);
-      tower(chunk, plot, 0, height * 0.72, style, tint, false);
-      tower(chunk, { ...plot, w: w * 0.72, d: d * 0.72 }, height * 0.72, height, style, tint, false);
-      if (rand() < 0.6) batch.box(chunk, plot.centre, plot.along, across, [w + 0.3, 0.9, d + 0.3], height * 0.72, lit(pick(NEON), 1.6));
-      batch.box(chunk, plot.centre, plot.along, across, [0.5, 12, 0.5], height, lit("#151826", 1), lit("#ff2a3a", 2.4));
-    }
-  }
-
-  // --- crash barrier: dark concrete with a broken light line that ticks past at speed ---
-  const concreteLow = lit("#1b1d2b", 1), concreteHigh = lit("#3a3d55", 1);
-  for (const { a, b } of barrierSegments(path)) {
-    const along = b.clone().sub(a), span = along.length(); along.normalize();
-    const across = new THREE.Vector3().crossVectors(UP, along), centre = a.clone().lerp(b, 0.5);
-    const u = path.projectPoint(centre).u, chunk = Math.floor(u / CHUNK);
-    batch.box(chunk, centre, along, across, [span + 0.1, 1.04, 0.42], 0, concreteLow, concreteHigh, true);
-    const tone = lit(Math.floor(u / 260) % 2 ? "#19c8ff" : "#ff2d95", 3);
-    for (const k of [0.25, 0.75]) batch.box(chunk, a.clone().lerp(b, k), along, across, [span * 0.3, 0.09, 0.48], 0.8, tone);
-  }
-
-  // --- street lamps ---
-  const lamps: THREE.Vector3[] = [], steel = lit("#1d2030", 1);
-  for (let i = 0; (i + 0.5) * LAMP_SPACING < length - 6; i++) {
-    const u = (i + 0.5) * LAMP_SPACING, f = path.frameAtDistance(u), side = i % 2 ? -1 : 1, chunk = Math.floor(u / CHUNK);
-    const across = f.right.clone().multiplyScalar(side), foot = f.point.clone().addScaledVector(across, wall + 0.8), head = f.point.clone().addScaledVector(across, path.halfWidth + 1.4);
-    batch.box(chunk, foot, f.tangent, across, [0.2, 8.4, 0.2], 0, lit("#3a3f58", 1), steel);
-    batch.box(chunk, foot.clone().lerp(head, 0.5), f.tangent, across, [0.14, 0.14, foot.distanceTo(head)], 8.3, steel, steel, true);
-    // Must match the colour the road shader gives this lamp's pool.
-    const s = Math.sin(i * 91.73) * 43758.5453, warm = s - Math.floor(s) >= 0.5, color = warm ? "#ffc27d" : "#a6dcff";
-    batch.box(chunk, head, f.tangent, across, [1.5, 0.1, 0.42], 8.2, lit(color, 5), lit(color, 5), true);
-    head.y = 8; lamps.push(head);
-    halos.push({ at: head, color: lit(color, 0.30), size: 5 });
-  }
-
-  // --- things overhead: sign gantries, a footbridge, strings of lanterns ---
-  const reach = wall + 1.2;
-  const span = (u: number, build: (f: ReturnType<TrackPath["frameAtDistance"]>, chunk: number) => void): void => build(path.frameAtDistance(u), Math.floor(((u % length + length) % length) / CHUNK));
-  [6, length * 0.24, length * 0.47, length * 0.71].forEach((u, i) => span(u, (f, chunk) => {
-    for (const s of [-1, 1]) batch.box(chunk, f.point.clone().addScaledVector(f.right, s * reach), f.tangent, f.right, [0.5, 8.6, 0.5], 0, steel, concreteHigh);
-    batch.box(chunk, f.point, f.tangent, f.right, [0.7, 0.5, reach * 2], 8.4, steel, steel, true);
-    const toDriver = f.right.clone().multiplyScalar(-1);
-    // The start line says so; the others name the district.
-    const names = i === 0 ? [signs.boards[11]] : [signs.boards[4], signs.boards[i], signs.boards[7]];
-    names.forEach((uv, k) => panel("sign", chunk, f.point.clone().addScaledVector(f.right, (k - (names.length - 1) / 2) * -8.2).addScaledVector(f.tangent, -0.45).setY(7.1),
-      toDriver, i === 0 ? 11 : 7.6, i === 0 ? 2.75 : 1.9, uv, lit("#ffffff", 2.1)));
-    batch.box(chunk, f.point.clone().addScaledVector(f.tangent, -0.4), f.tangent, f.right, [0.1, 0.12, reach * 2], 8.3, lit(NEON[i % NEON.length], 3.4), undefined, true);
-  }));
-  for (const share of [0.12, 0.56, 0.86]) span(length * share, (f, chunk) => {
-    const plot: Plot = { centre: f.point.clone(), along: f.tangent, across: f.right, w: 5, d: reach * 2 + 8 };
-    batch.box(chunk, f.point, f.tangent, f.right, [5.4, 0.6, plot.d], 11.2, steel, steel, true);
-    tower(chunk, plot, 11.8, 16, 1, new THREE.Color("#ffe6c4"), true);
-    batch.box(chunk, f.point, f.tangent, f.right, [5.6, 0.16, plot.d], 11.5, lit("#ff2d95", 3), undefined, true);
-  });
-  for (const share of [0.045, 0.06, 0.075, 0.33, 0.345, 0.36, 0.78, 0.795]) span(length * share, (f, chunk) => {
-    for (let k = -9; k <= 9; k++) {
-      const t = k / 9, at = f.point.clone().addScaledVector(f.right, t * reach);
-      batch.box(chunk, at, f.tangent, f.right, [0.42, 0.5, 0.42], 6.6 + t * t * 1.5, lit(k % 2 ? "#ff5a36" : "#ffb347", 2.4));
-    }
-  });
-
-  const flat = (map?: THREE.Texture): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ map, vertexColors: true, side: THREE.DoubleSide });
-  const group = batch.build({
-    facade0: flat(createFacadeTexture(0)), facade1: flat(createFacadeTexture(1)), facade2: flat(createFacadeTexture(2)),
-    shop: flat(createShopTexture()), sign: flat(signs.texture), solid: flat(),
-  });
-  return { group, lamps, halos };
+/** Lays out the whole city as numbers, before anything reaches the graphics card. */
+export function planCity(path: TrackPath, shops: ShopAtlas, signs: SignAtlas): CityPlanner & { lamps: THREE.Vector3[] } {
+  const city: CityPlanner = { path, districts: new Districts(path), batch: new Batch(), shops, signs, rand: seeded(2077), plots: [], halos: [], cables: [] };
+  reserve(city);
+  // Structures first: their lamps and signs light the walls that the streets then put up.
+  const lamps = buildStructures(city);
+  buildStreets(city);
+  buildSkyline(city);
+  return { ...city, lamps };
 }
 
 /** Low cloud lit from below by the city, over a band of far-off windows. */
@@ -273,7 +52,7 @@ function buildSky(fog: THREE.Color): THREE.Mesh {
 }
 
 /** Soft additive balls of light round lamps and signs: wet air catching the glow. */
-function buildHalos(halos: { at: THREE.Vector3; color: THREE.Color; size: number }[], fog: THREE.FogExp2): THREE.Points {
+function buildHalos(halos: Halo[], fog: THREE.FogExp2): THREE.Points {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(halos.flatMap(h => h.at.toArray()), 3));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(halos.flatMap(h => h.color.toArray()), 3));
@@ -349,26 +128,132 @@ class CarPools {
   }
 }
 
+/** Overhead wires, three to a bundle, each sagging under its own weight. */
+function buildCables(cables: CityPlanner["cables"]): THREE.LineSegments {
+  const points: number[] = [], steps = 10;
+  for (const { from, to, sag } of cables) for (let i = 0; i < steps; i++) for (const t of [i / steps, (i + 1) / steps]) {
+    const p = from.clone().lerp(to, t); points.push(p.x, p.y - sag * 4 * t * (1 - t), p.z);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: "#07070c" }));
+  lines.name = "cables";
+  return lines;
+}
+
+/** Five lit carriages that cross over the streets every so often. */
+class Train {
+  readonly group = new THREE.Group();
+  private readonly from: THREE.Vector3;
+  private readonly to: THREE.Vector3;
+
+  constructor([a, b]: [[number, number], [number, number]], materials: ReturnType<typeof cityMaterials>) {
+    this.from = new THREE.Vector3(a[0], 0, a[1]); this.to = new THREE.Vector3(b[0], 0, b[1]);
+    const batch = new Batch(); batch.ambient.set("#6a5a80");
+    const s = new Site(batch, 0, new THREE.Vector3(), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), 1);
+    for (let car = -2; car <= 2; car++) {
+      const x = car * 18.6;
+      s.box("solid", x, 0, RAIL_HEIGHT + 0.7, [18, 3.1, 2.9], wall("#9aa0b8"), true);
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 6; k++) s.box("solid", x - 7.4 + k * 2.96, side * 1.47, RAIL_HEIGHT + 1.9, [2.1, 1.1, 0.04], glow(k % 3 === 1 ? "#ffe2b4" : "#eaf4ff", 1.5));
+        s.box("solid", x, side * 1.48, RAIL_HEIGHT + 1.35, [18, 0.16, 0.04], glow("#ff3fb0", 2.6));
+      }
+    }
+    for (const [end, tone] of [[-1, "#ff2a3a"], [1, "#fff4d8"]] as const) for (const c of [-0.9, 0.9]) s.box("solid", end * 46.3, c, RAIL_HEIGHT + 1.2, [0.1, 0.3, 0.4], glow(tone, 6));
+    this.group.add(...batch.build(materials, true));
+    this.group.rotation.y = -Math.atan2(this.to.z - this.from.z, this.to.x - this.from.x);
+    this.group.name = "train";
+  }
+
+  update(elapsed: number): void {
+    // One end to the other in 24 s, then a gap of ten before the next one.
+    const t = (elapsed % 34) / 24;
+    this.group.visible = t < 1;
+    this.group.position.lerpVectors(this.from, this.to, Math.min(1, t));
+  }
+}
+
+/** Aircraft lights crossing between the towers. Moved on the GPU. */
+function buildSkyTraffic(uniforms: CityUniforms, viewHeight: { value: number }, centre: THREE.Vector3): THREE.Points {
+  const rand = seeded(5), count = 90, position: number[] = [], motion: number[] = [], color: number[] = [];
+  for (let i = 0; i < count; i++) {
+    // Lanes: a handful of heights and headings, so they read as routes and not as sparks.
+    const lane = i % 6, angle = lane * 1.047, speed = 16 + lane * 3;
+    position.push(centre.x + (rand() - 0.5) * 900, 62 + lane * 17 + rand() * 4, centre.z + (rand() - 0.5) * 900);
+    motion.push(Math.cos(angle) * speed, 0, Math.sin(angle) * speed);
+    color.push(...(i % 3 ? [2.4, 2.6, 3] : [3, 0.35, 0.4]));
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute("motion", new THREE.Float32BufferAttribute(motion, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  const points = new THREE.Points(geometry, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { ...uniforms, viewHeight, centre: { value: centre } },
+    vertexShader: `attribute vec3 motion, color; uniform float time, fogDensity, viewHeight; uniform vec3 centre; varying vec3 vColor;
+      void main() {
+        vec3 p = position + motion * time;
+        p.xz = centre.xz + mod(p.xz - centre.xz + 450.0, 900.0) - 450.0;
+        vec4 eye = viewMatrix * vec4(p, 1.0);
+        float haze = length(eye.xyz) * fogDensity * 0.45;
+        vColor = color * exp(-haze * haze);
+        gl_Position = projectionMatrix * eye;
+        gl_PointSize = clamp(viewHeight * 0.9 / max(1.0, -eye.z), 1.5, 6.0);
+      }`,
+    fragmentShader: `varying vec3 vColor;
+      void main() {
+        gl_FragColor = vec4(vColor * smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5)), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  points.name = "sky-traffic"; points.frustumCulled = false; points.renderOrder = 14;
+  return points;
+}
+
+/** Leaves out what cannot be seen from here: small things far off, streets lost in the haze, and the city from inside a tunnel. */
+function cull(meshes: readonly THREE.Mesh[], detail: CityDetail, eye: THREE.Vector3, u: number, buried: boolean, chunks: number): void {
+  const here = Math.floor(u / CHUNK);
+  for (const mesh of meshes) {
+    const kind = mesh.userData.kind as string, chunk = Number(mesh.name.split(":")[1]);
+    const away = mesh.position.distanceTo(eye) - mesh.geometry.boundingSphere!.radius;
+    let gap = Math.abs(chunk - here); gap = Math.min(gap, chunks - gap);
+    mesh.visible = buried ? chunk < 900 && gap <= 2 && !(kind === "trim" && away > detail.range)
+      : kind.startsWith("far") || away < (kind === "trim" ? detail.range : 340);
+  }
+}
+
 export async function buildNeonCity(scene: THREE.Scene, path: TrackPath, renderer: THREE.WebGLRenderer, quality: Quality): Promise<EnvironmentHandles> {
-  const theme = path.def.theme;
+  const theme = path.def.theme, detail = cityDetail(quality);
   renderer.toneMappingExposure = theme.exposure;
   const fog = new THREE.FogExp2(theme.fog.color, 0.0056);
   scene.fog = fog;
   scene.background = null;
   renderer.setClearColor(theme.fog.color, 1);
 
-  const { group: blocks, lamps, halos } = buildBlocks(path);
-  const sky = buildSky(fog.color), glow = buildHalos(halos, fog);
-  scene.add(blocks, sky, glow);
+  const shops = createShopAtlas(), signs = createSignAtlas(), city = planCity(path, shops, signs), { districts, lamps } = city;
+  const uniforms: CityUniforms = { time: { value: 0 }, fogColor: { value: fog.color }, fogDensity: { value: fog.density } };
+  const materials = cityMaterials(uniforms, shops.texture, signs.texture, detail.interiors), meshes = city.batch.build(materials, detail.mirrored);
+  const blocks = new THREE.Group(); blocks.name = "city-blocks"; blocks.add(...meshes);
+  const sky = buildSky(fog.color), haloPoints = buildHalos(city.halos, fog), cables = buildCables(city.cables);
+  scene.add(blocks, sky, haloPoints, cables);
+  const viewHeight = (haloPoints.material as THREE.ShaderMaterial).uniforms.viewHeight as { value: number };
+  const railway = path.def.city?.railway, train = railway && new Train(railway, materials);
+  if (train) scene.add(train.group);
+  if (detail.skyTraffic) scene.add(buildSkyTraffic(uniforms, viewHeight, new THREE.Box3().setFromPoints([...path.getSamplePoints()]).getCenter(new THREE.Vector3())));
 
-  // Bake what the street looks like from car height into the reflection probe, so the lacquer
-  // carries real shop windows and signs rather than a grey gradient.
-  const start = path.frameAtDistance(path.totalLength * 0.03).point;
-  sky.position.copy(start); sky.updateMatrixWorld();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(scene, 0, 0.3, 700, { position: start.clone().setY(2.2) }).texture;
-  scene.environmentIntensity = 1.5;
+  // Bake what the street looks like from car height into reflection probes, so the lacquer carries
+  // real shop windows and signs rather than a grey gradient. One for each kind of district.
+  const pmrem = new THREE.PMREMGenerator(renderer), probes = new Map<DistrictKind, THREE.Texture>();
+  for (const span of districts.spans) {
+    if (probes.has(span.kind) || (probes.size && !detail.probes)) continue;
+    const at = path.frameAtDistance(span.from + (span.from ? (span.to - span.from) * 0.5 : path.totalLength * 0.03)).point;
+    sky.position.copy(at); sky.updateMatrixWorld();
+    probes.set(span.kind, pmrem.fromScene(scene, 0, 0.3, 700, { position: at.clone().setY(2.2) }).texture);
+  }
   pmrem.dispose();
+  scene.environment = [...probes.values()][0];
+  scene.environmentIntensity = 1.5;
 
   // Only the cars are lit by real lights. Two follow the nearest street lamps, which sends a
   // highlight sliding over the bodywork each time you pass one.
@@ -377,17 +262,30 @@ export async function buildNeonCity(scene: THREE.Scene, path: TrackPath, rendere
   const passing = [0, 1].map(() => new THREE.PointLight("#cfe4ff", 0, 40, 1.6));
   for (const light of [fill, rim, ...passing]) { light.layers.enable(REFLECTED); scene.add(light); }
 
-  const road = new WetRoad(path, quality, fog), rain = new Rain(quality.raindrops), pools = new CarPools();
+  const road = new WetRoad(path, quality, fog, districts), rain = new Rain(quality.raindrops), pools = new CarPools();
   scene.add(road.group, rain.lines, pools.group);
 
-  const size = new THREE.Vector2();
+  const mouths = districts.of("tunnel").flatMap(span => ([[span.from, -1], [span.to, 1]] as const).map(([u, out]) => {
+    const f = path.frameAtDistance(u); return { at: f.point, out: f.tangent.multiplyScalar(out) };
+  }));
+  const chunks = Math.ceil(path.totalLength / CHUNK), size = new THREE.Vector2();
+  let hint = -1;
   return {
     update() { /* Everything here moves with the view; see beforeRender. */ },
     followSun() { /* No sun. */ },
     beforeRender({ camera, player, cars, dt, elapsed }) {
-      const at = player.position();
+      const at = player.position(), here = path.projectPoint(camera.position, hint), span = districts.span(here.u);
+      hint = here.index;
+      const buried = span.kind === "tunnel" && here.u > span.from + 6 && here.u < span.to - 6;
+      uniforms.time.value = elapsed % 1000;
+      viewHeight.value = renderer.getDrawingBufferSize(size).y;
       sky.position.set(camera.position.x, 0, camera.position.z);
-      (glow.material as THREE.ShaderMaterial).uniforms.viewHeight.value = renderer.getDrawingBufferSize(size).y;
+      cull(meshes, detail, camera.position, here.u, buried, chunks);
+      haloPoints.visible = cables.visible = !buried;
+      train?.update(elapsed);
+      if (train && buried) train.group.visible = false;
+      scene.environment = probes.get(districts.kind(path.projectPoint(at, hint).u)) ?? scene.environment;
+
       const near = [...lamps].sort((a, b) => a.distanceToSquared(at) - b.distanceToSquared(at));
       passing.forEach((light, i) => {
         light.position.copy(near[i]);
@@ -396,6 +294,7 @@ export async function buildNeonCity(scene: THREE.Scene, path: TrackPath, rendere
       pools.update(cars);
       road.setCar(at, player.forwardVector());
       rain.update(dt, elapsed, camera);
+      rain.shelter(span.kind === "tunnel", mouths, camera.position);
       road.renderMirror(renderer, scene, camera, elapsed);
     },
   };

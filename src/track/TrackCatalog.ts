@@ -64,6 +64,23 @@ export interface TrackTheme {
   banner: string;
 }
 
+/**
+ * The stretches a city lap is made of. Each has its own buildings, light colours and density; what
+ * they look like is in src/city/Districts.ts.
+ */
+export type DistrictKind = "market" | "downtown" | "tunnel" | "viaduct" | "harbour";
+
+export interface CityPlan {
+  /** Where each district begins, as a share of the lap, in driving order. The first starts at 0. */
+  districts: { from: number; kind: DistrictKind }[];
+  /** Everything past this line is open water: x * nx + z * nz > reach. The harbour bridge crosses it. */
+  water?: { nx: number; nz: number; reach: number };
+  /** Elevated railway, a straight line crossing over the streets, as two far-off points. */
+  railway?: [[number, number], [number, number]];
+  /** Very tall towers placed where a straight points at them: x, z, height. */
+  landmarks: [number, number, number][];
+}
+
 export interface TrackDef {
   id: string;
   name: string;
@@ -77,6 +94,8 @@ export interface TrackDef {
   controlPoints: Array<[number, number]>;
   /** Which builder dresses the site: the open daylight circuits, or the rain-soaked city (src/city). */
   scenery?: "circuit" | "city";
+  /** How the city is laid out. Only for `scenery: "city"`. */
+  city?: CityPlan;
   /** Cars on the grid, the player included. Twelve unless a circuit says otherwise. */
   grid?: number;
   theme: TrackTheme;
@@ -260,6 +279,15 @@ export const TRACKS: TrackDef[] = [
     crossover: false,
     scenery: "city",
     grid: 8,
+    city: {
+      districts: [
+        { from: 0, kind: "market" }, { from: 0.235, kind: "downtown" }, { from: 0.49, kind: "tunnel" },
+        { from: 0.62, kind: "viaduct" }, { from: 0.705, kind: "harbour" }, { from: 0.932, kind: "market" },
+      ],
+      water: { nx: 0, nz: -1, reach: 100 },
+      railway: [[-420, 196], [640, 226]],
+      landmarks: [[118, 96, 290], [-34, 470, 250], [330, 420, 210], [150, -420, 230], [-60, -400, 180]],
+    },
     controlPoints: [
       [0, 0], [0, 90], [0, 180], [0, 265], [30, 325], [92, 350], [165, 346], [230, 322],
       [262, 266], [254, 198], [218, 142], [210, 78], [238, 18], [264, -46], [250, -114],
