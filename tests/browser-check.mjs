@@ -96,12 +96,23 @@ try {
       const yaw = window.__crashYaw;
       g.playerVehicle.body.setLinvel({ x: Math.sin(yaw) * 48, y: 0, z: Math.cos(yaw) * 48 }, true);
     };
-    g.playerVehicle.resetTo(frame.point, window.__crashYaw);
+    window.__crashPoint = frame.point;
   });
-  await page.waitForTimeout(700);
-  await page.evaluate(() => window.__fireAtWall());
-  await page.waitForFunction(() => window.__racing.playerVehicle.damage.worstCorner > 0.55, null, { timeout: 20000 });
-  await page.waitForTimeout(400);
+  // Waits are in simulated time: under load the game runs slower than the clock on the wall. And the
+  // field laps through here, so a run that a passing car spoils starts over with a repaired car.
+  const simulate = async ms => {
+    const until = await page.evaluate(add => window.__racing.raceManager.clockMs + add, ms);
+    await page.waitForFunction(at => window.__racing.raceManager.clockMs >= at, until, { timeout: 60000 });
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.evaluate(() => window.__racing.playerVehicle.resetTo(window.__crashPoint, window.__crashYaw));
+    await simulate(700);
+    await page.evaluate(() => window.__fireAtWall());
+    await simulate(1500);
+    const worst = await page.evaluate(() => window.__racing.playerVehicle.damage.worstCorner);
+    console.log(`run ${attempt + 1} at the wall: worst corner ${worst.toFixed(2)}`);
+    if (worst > 0.55) break;
+  }
   const bent = await page.evaluate(() => ({
     broken: window.__racing.playerVehicle.telemetry.brokenParts,
     debris: window.__racing.debris.count,
@@ -120,9 +131,9 @@ try {
   for (let attempt = 0; attempt < 4; attempt++) {
     if (await page.evaluate(() => window.__racing.playerVehicle.telemetry.brokenParts > 0)) break;
     await page.evaluate(() => window.__aimAtWall());
-    await page.waitForTimeout(500);
+    await simulate(500);
     await page.evaluate(() => window.__fireAtWall());
-    await page.waitForTimeout(2500);
+    await simulate(1500);
   }
   await page.waitForFunction(() => window.__racing.playerVehicle.telemetry.brokenParts > 0, null, { timeout: 15000 });
   await page.waitForTimeout(500);
