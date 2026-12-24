@@ -50,7 +50,7 @@ try {
   if (opt.track) await page.locator(`[data-track="${opt.track}"]`).click();
   if (opt.car) {
     await page.locator("#garage-button").click();
-    await page.locator(`[data-car="${opt.car}"]`).click();
+    await page.locator(`.car-card[data-car="${opt.car}"]`).click();
     await page.locator("#garage-back").click();
   }
   await page.locator("#start-button").click();

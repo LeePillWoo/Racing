@@ -36,7 +36,7 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 | 위치 | 내용 |
 | --- | --- |
 | `src/core/` | `Game.ts`(조립과 루프), `Quality.ts`(화질 단계), `Settings.ts`(화면 흔들림), `Garage.ts`(고른 차와 색), `PostProcessing.ts`(블룸, 속도 번짐, 색보정), 입력 |
-| `src/city/` | 비 오는 도심. `NeonCity.ts`(건물, 간판, 가로등 배치), `WetRoad.ts`(젖은 도로와 반사), `Rain.ts`, `CityTextures.ts`(코드로 그린 창문, 가게, 간판) |
+| `src/city/` | 비 오는 도심. `NeonCity.ts`(조립, 보이는 구간 고르기), `Districts.ts`(구역별 빛), `Streets.ts`(건물, 간판), `Structures.ts`(방호벽, 터널, 다리, 고가), `Batch.ts`(면 묶기, 벽에 번지는 빛 계산), `CityMaterials.ts`, `WetRoad.ts`(젖은 도로와 반사), `Rain.ts`, `CityTextures.ts`(코드로 그린 창문, 가게, 간판) |
 | `src/track/` | 코스 정의(`TrackCatalog.ts`), 중심선, 충돌벽, 낮 서킷의 풍경 |
 | `src/vehicle/` | 물리, 변속기, 드리프트, 파손, 차 목록(`CarCatalog.ts`), 차별 성능(`CarSpecs.ts`), 움직이는 계기판(`Instruments.ts`), 모델 조립과 재질(`CarMesh.ts`), 모델 받기(`CarModels.ts`), 옆모습 그림(`CarThumb.ts`) |
 | `src/camera/` | 시점 네 가지(`Views.ts`)와 카메라 움직임(`ChaseCamera.ts`) |
@@ -51,7 +51,7 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 
 ## 화질 단계
 
-`src/core/Quality.ts`의 표 하나가 전부다. 새 효과를 넣을 때는 이 표에 항목을 더하고 그 값을 읽는다. 다른 곳에서 `quality.id`를 직접 비교하지 않는다. 고른 값은 `localStorage`의 `apex.quality`에 남고 다음 레이스부터 적용된다.
+`src/core/Quality.ts`의 표 하나가 전부다. 새 효과를 넣을 때는 이 표에 항목을 더하고 그 값을 읽는다. 다른 곳에서 `quality.id`를 직접 비교하지 않는다. 도심에서 무엇을 어디까지 그릴지는 그 표의 `city` 항목이다. 고른 값은 `localStorage`의 `apex.quality`에 남고 다음 레이스부터 적용된다.
 
 도심의 비용은 대부분 세 곳에서 나온다: 반사를 위해 거리를 한 번 더 그리는 것(`reflectionScale`), 도로 픽셀(`streakTaps`, `ripples`), 최종 해상도(`renderScale`).
 
@@ -84,9 +84,11 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 
 ## 지킬 것
 
+- 도심 텍스처는 그래픽 장치에 올린 뒤 원본을 비운다(`CityTextures.ts`). 올린 뒤에 `needsUpdate`를 다시 켜면 검게 나온다.
+- 도로 위에 거는 구조물은 `Structures.ts`의 `HEADROOM`보다 높게 둔다. 차 뒤 카메라는 `cameraBounds`가 방호벽 안쪽에 붙잡는다.
 - 공개 저장소다. 실제 차 브랜드의 이름, 로고, 다른 게임의 자산을 넣지 않는다. 외부 자산은 라이선스를 확인하고 `public/models/CREDITS.md`에 적는다.
 - 저장된 차 id나 색이 없어졌을 수 있다. 읽을 때 `Garage.ts`를 거친다.
 - 카메라를 흔드는 효과는 `ChaseCamera`의 `lively`를 곱한다. 0이면 움직임을 줄인 상태다.
 - 커밋 이메일은 GitHub noreply 주소를 쓴다.
 - 도로에 누워 있는 것(스키드 마크, 그림자)은 `REFLECTED` 레이어에 넣지 않는다. 넣으면 물웅덩이에 뒤집혀 비친다.
-- 거리에서 읽는 글자는 읽는 사람 기준 오른쪽으로 흘러야 한다. `NeonCity.ts`의 `reading`을 쓴다. 게임 좌표에서 `frame.right`는 화면 왼쪽이다.
+- 거리에서 읽는 글자는 읽는 사람 기준 오른쪽으로 흘러야 한다. `Batch.ts`의 `Site.panel`을 쓴다. `tests/city.mjs`가 검사한다. 게임 좌표에서 `frame.right`는 화면 왼쪽이다.
