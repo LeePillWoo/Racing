@@ -12,11 +12,12 @@ function canvas(width: number, height: number): [HTMLCanvasElement, CanvasRender
   return [element, element.getContext("2d")!];
 }
 
-function finish(element: HTMLCanvasElement, repeat: boolean): THREE.CanvasTexture {
+function finish(element: HTMLCanvasElement): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(element);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
-  if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  // The graphics card has its own copy once this has been drawn with; sixteen megabytes of canvas need not stay.
+  texture.onUpdate = () => { element.width = element.height = 1; };
   return texture;
 }
 
@@ -134,6 +135,7 @@ export function createFacadeTexture(style: number): THREE.DataTexture {
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter;
   texture.generateMipmaps = true; texture.anisotropy = 4; texture.needsUpdate = true;
+  texture.onUpdate = () => { (texture.image as { data: Uint8Array | null }).data = null; };
   return texture;
 }
 
@@ -267,7 +269,7 @@ export function createShopAtlas(): ShopAtlas {
     ctx.fillText(["야간정비", "타이어", "용접 · 판금", "부품 창고", "세차장"][i], x + 200, y + 27, 330);
     return cell(x, y, 400, row);
   });
-  return { texture: finish(element, false), shops, lobbies, works };
+  return { texture: finish(element), shops, lobbies, works };
 }
 
 /** A sign's place in the atlas, as [u0, v0, u1, v1]. */
@@ -373,7 +375,7 @@ export function createSignAtlas(): SignAtlas {
     ctx.restore();
     return cell(x + 5, y + 5, 246, 502);
   });
-  return { texture: finish(element, false), blades, boards, screens, tall };
+  return { texture: finish(element), blades, boards, screens, tall };
 }
 
 /**

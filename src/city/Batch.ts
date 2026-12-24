@@ -123,7 +123,7 @@ export class Batch {
       const mesh = new THREE.Mesh(geometry, materials[pile.kind]);
       mesh.position.copy(middle);
       mesh.name = pile.kind + ":" + pile.chunk;
-      mesh.userData.kind = pile.kind;
+      mesh.userData.kind = pile.kind; mesh.userData.chunk = pile.chunk;
       mesh.matrixAutoUpdate = false; mesh.updateMatrix(); mesh.updateMatrixWorld();
       if (pile.kind !== "trim" || mirrorTrim) mesh.layers.enable(REFLECTED);
       meshes.push(mesh);

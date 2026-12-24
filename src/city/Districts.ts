@@ -72,6 +72,8 @@ export interface CityDetail {
   range: number;
   /** Whether those small things show in the wet road too. */
   mirrored: boolean;
+  /** Metres within which buildings show in the wet road. Beyond it the haze has most of them anyway. */
+  mirrorRange: number;
   /** Windows with rooms behind them rather than on the surface. */
   interiors: boolean;
   /** A reflection probe for each district, rather than one for the lap. */
@@ -81,9 +83,9 @@ export interface CityDetail {
 }
 
 // ponytail: read off existing columns of the Quality table because that file belongs to someone else
-// right now. These five belong in src/core/Quality.ts as columns of their own.
+// right now. These six belong in src/core/Quality.ts as columns of their own.
 export function cityDetail(quality: Quality): CityDetail {
-  if (quality.detailedRivals) return { range: 300, mirrored: true, interiors: true, probes: true, skyTraffic: true };
-  if (quality.post) return { range: 150, mirrored: false, interiors: false, probes: true, skyTraffic: true };
-  return { range: 85, mirrored: false, interiors: false, probes: false, skyTraffic: false };
+  if (quality.detailedRivals) return { range: 300, mirrored: true, mirrorRange: 340, interiors: true, probes: true, skyTraffic: true };
+  if (quality.post) return { range: 150, mirrored: false, mirrorRange: 210, interiors: false, probes: true, skyTraffic: true };
+  return { range: 85, mirrored: false, mirrorRange: 150, interiors: false, probes: false, skyTraffic: false };
 }

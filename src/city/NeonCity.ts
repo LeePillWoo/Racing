@@ -4,7 +4,7 @@ import type { DistrictKind } from "../track/TrackCatalog";
 import { TrackPath } from "../track/TrackPath";
 import type { EnvironmentHandles, ViewContext } from "../track/Environment";
 import { createSoftDotTexture } from "../utils/Textures";
-import { Batch, CHUNK, Site, glow, wall } from "./Batch";
+import { Batch, CHUNK, Kind, Site, glow, wall } from "./Batch";
 import { CityUniforms, cityMaterials } from "./CityMaterials";
 import { ShopAtlas, SignAtlas, createShopAtlas, createSignAtlas, seeded } from "./CityTextures";
 import { CityDetail, Districts, cityDetail } from "./Districts";
@@ -215,11 +215,12 @@ function buildSkyTraffic(uniforms: CityUniforms, viewHeight: { value: number }, 
 function cull(meshes: readonly THREE.Mesh[], detail: CityDetail, eye: THREE.Vector3, u: number, buried: boolean, chunks: number): void {
   const here = Math.floor(u / CHUNK);
   for (const mesh of meshes) {
-    const kind = mesh.userData.kind as string, chunk = Number(mesh.name.split(":")[1]);
+    const { kind, chunk } = mesh.userData as { kind: Kind; chunk: number }, far = kind.startsWith("far");
     const away = mesh.position.distanceTo(eye) - mesh.geometry.boundingSphere!.radius;
     let gap = Math.abs(chunk - here); gap = Math.min(gap, chunks - gap);
     mesh.visible = buried ? chunk < 900 && gap <= 2 && !(kind === "trim" && away > detail.range)
-      : kind.startsWith("far") || away < (kind === "trim" ? detail.range : 340);
+      : far || away < (kind === "trim" ? detail.range : 340);
+    if (kind !== "trim" && !far) { if (away < detail.mirrorRange) mesh.layers.enable(REFLECTED); else mesh.layers.disable(REFLECTED); }
   }
 }
 

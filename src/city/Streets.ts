@@ -321,7 +321,7 @@ export function buildSkyline(city: CityPlanner): void {
     // Landmarks go exactly where the catalogue says; the rest only where there is room.
     if (!landmark && plots.some(other => overlap(plot, other))) return;
     plots.push(plot);
-    const sector = Math.floor((Math.atan2(z - centre.z, x - centre.x) / Math.PI + 1) * 5), s = new Site(batch, FAR_CHUNK + sector, plot.centre, along, across, 1);
+    const sector = Math.floor((Math.atan2(z - centre.z, x - centre.x) / Math.PI + 1) * 2.5), s = new Site(batch, FAR_CHUNK + sector, plot.centre, along, across, 1);
     const tiers = landmark ? [1, 0.82, 0.62, 0.4] : rand() < 0.5 ? [1, 0.7] : [1], tone = pick(["#19c8ff", "#ff2d95", "#8b5cff", "#ff8a2b", "#d6ecff"]), u0 = Math.floor(rand() * 16) / 16, v0 = Math.floor(rand() * 32) / 32;
     let y = 0;
     tiers.forEach((share, i) => {

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Kind } from "./Batch";
-import { createFacadeTexture, createShopAtlas, createSignAtlas } from "./CityTextures";
+import { createFacadeTexture } from "./CityTextures";
 
 /** Shared by every city material: moving pictures and the haze read from here. */
 export interface CityUniforms { time: { value: number }; fogColor: { value: THREE.Color }; fogDensity: { value: number } }
@@ -105,5 +105,3 @@ export function cityMaterials(uniforms: CityUniforms, shops: THREE.Texture, sign
     farSolid: material(uniforms, 0.42), farFacade: material(uniforms, 0.42, facades[3], "facade"), farSign: material(uniforms, 0.42, signs, "screen"),
   };
 }
-
-export { createShopAtlas, createSignAtlas };
