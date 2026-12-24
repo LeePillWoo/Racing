@@ -4,7 +4,7 @@ from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, cabin,
                     wheel_well, windows)
 
 COLOURS = ("#7d8a4e", "#f08a24")
-TRACK, ARCH = 0.985, 0.565
+TRACK, WIDTH, ARCH = 0.965, 0.320, 0.565
 EYE = [0.39, 0.700, -0.22]
 MIRROR = dict(x=0.99, h=0.520, f=0.44, size=(0.17, 0.21, 0.10), square=0.8, kind="carbon")
 
@@ -91,7 +91,7 @@ def build(d):
     # Face: a black slab with round lamps at its ends and three heavy bars between them.
     shell.plate(trim, True, [(0.0, -0.160), (0.92, -0.160), (0.92, 0.175), (0.0, 0.175)], "carbon", 0.010, n(6))
     round_lamp(trim, shell, True, 0.735, 0.010, 0.118, "light", "metal", n(22), 0.040)
-    shell.belt(trim, True, 0.20, -0.105, -0.055, "light", 0.018, (0.06, 0.30), n(4))
+    shell.belt(trim, True, 0.20, -0.105, -0.055, "light", 0.018, (0.585, 0.69), n(4))
     for k in range(3):
         h = -0.105 + k * 0.088
         shell.plate(trim, True, [(0.0, h), (0.565, h), (0.565, h + 0.050), (0.0, h + 0.050)], "metal", 0.024, n(4))
@@ -126,12 +126,12 @@ def build(d):
     trim.pipe(-0.70, -0.520, -2.30, 0.045, 0.40, "metal", segments=n(14))
 
     hub = Part("wheel")
-    wheel(hub, 0.330, spokes=8, rim=0.255, neon=False, density=d, style="steel", tyre="knob")
+    wheel(hub, WIDTH, spokes=8, rim=0.255, neon=False, density=d, style="steel", tyre="knob")
 
     def lid(part):
         part.patch(shell, [(2.06, 0.70), (1.00, 0.70), (1.00, 0.82), (2.06, 0.82)], "carbon", 0.005, 6, 1)
         tube(part, [(1.045, 0.20, 1.10), (1.075, 0.33, 0.98), (1.030, 0.42, 0.80), (0.935, 0.95, 0.36), (0.930, 1.08, 0.33)], 0.036, "carbon", 10)
         tube(part, [(-0.55, 0.02, 2.44), (-0.44, 0.115, 2.44), (0.44, 0.115, 2.44), (0.55, 0.02, 2.44)], 0.030, "metal", 10, up=(0, 0, 1))
     inside = lambda: cabin(shell, canopy, n, EYE, (0.76, 0.34), (0.32, 0.76), "slab", mirrors=MIRROR, pillar=0.034, extra=lid)
-    return finish(d, n, body, trim, wheel_well(AXLE_FRONT, ARCH, 0.66) + wheel_well(AXLE_REAR, ARCH, 0.66), front, rear, hub, inside, "wide"), {
+    return finish(d, n, body, trim, wheel_well(AXLE_FRONT, ARCH, 0.62, square=0.80) + wheel_well(AXLE_REAR, ARCH, 0.62, square=0.80), front, rear, hub, inside, "wide", arch=ARCH), {
         "track": TRACK, "exhaust": [-0.70, -0.520, -2.32], "driver": EYE, "bonnet": [0, 0.68, 0.72], "steering": seat(EYE)}

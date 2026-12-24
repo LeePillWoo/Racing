@@ -1,4 +1,4 @@
-// Checks on the car models themselves: node tests/cars.mjs. No browser, no physics, a few seconds.
+// Checks on the car models themselves: node tests/cars.mjs. No browser, a few seconds.
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -22,8 +22,10 @@ registerHooks({
 });
 const THREE = await import("three");
 const { CARS } = await import("../src/vehicle/CarCatalog.ts");
-const { CAR_STYLES, buildCarMesh, loadCarModels, modelFile } = await import("../src/vehicle/CarMesh.ts");
+const { CAR_STYLES, VISIBLE_STEER, buildCarMesh, loadCarModels, modelFile } = await import("../src/vehicle/CarMesh.ts");
 const { DEFAULT_VEHICLE_CONFIG: config } = await import("../src/vehicle/VehicleConfig.ts");
+const { loadRapier, PhysicsWorld } = await import("../src/physics/PhysicsWorld.ts");
+const { Vehicle } = await import("../src/vehicle/Vehicle.ts");
 const pathOf = style => new URL("../public/" + modelFile(style), import.meta.url);
 await loadCarModels(CAR_STYLES.map(style => { const file = readFileSync(pathOf(style)); return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength); }));
 
@@ -66,6 +68,59 @@ check("no car costs more to draw than NOCTIS, close up or far off", () => {
     }
   }
   console.log(JSON.stringify(table));
+});
+
+// How high the wheels sit once the springs carry the car: that, and not the drawing, is what players see.
+const rapier = await loadRapier(), physics = new PhysicsWorld(rapier);
+physics.world.createCollider(rapier.ColliderDesc.cuboid(100, 0.5, 100).setTranslation(0, -0.5, 0));
+const settled = new Vehicle(rapier, physics.world, new THREE.Scene(), new THREE.Vector3(0, 1.15, 0), 0, "#ffffff");
+for (let i = 0; i < 240; i++) physics.step(1 / 120, dt => settled.physicsStep(dt, { throttle: 0, brake: 0, steer: 0, handbrake: false, resetRequested: false, cameraToggleRequested: false }));
+settled.syncVisuals();
+const wheelHeight = settled.meshes.wheels[1].position.y;
+
+check("tyres stand inside their arches, and turn to full lock without touching the car", () => {
+  const lock = config.maxSteerLowSpeed * VISIBLE_STEER, v = new THREE.Vector3(), report = {};
+  // NALGAE 01 has no arches, and its suspension reaches into the wheels by design.
+  for (const style of CAR_STYLES.filter(style => style !== "nalgae")) for (const light of [false, true]) {
+    const { root, wheels, cockpit } = buildCarMesh(config, CARS[0].paint, style, light);
+    root.remove(...wheels, ...(cockpit ? [cockpit] : []));
+    // [across, up, along] of the outside of the car, on the side of wheel 1
+    const points = [];
+    root.updateMatrixWorld(true);
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      const at = o.geometry.getAttribute("position");
+      for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld); if (v.x > 0.5) points.push(v.toArray()); }
+    });
+    const tyre = new THREE.Box3().setFromObject(wheels[1].children[0]);
+    const half = (tyre.max.x - tyre.min.x) / 2, name = style + (light ? " light" : "");
+    for (const wheel of [wheels[1], wheels[3]]) {
+      const { x, z } = wheel.position, y = wheelHeight;
+      for (let sector = -90; sector <= 90; sector += 30) {
+        let reach = 0;
+        for (const [px, py, pz] of points) {
+          const r = Math.hypot(py - y, pz - z), angle = Math.atan2(pz - z, py - y) * 180 / Math.PI;
+          if (r > 0.5 && r < 0.72 && Math.abs(angle - sector) <= 15) reach = Math.max(reach, px);
+        }
+        const spare = reach - (x + half);
+        assert.ok(spare > -0.005, `${name}: the ${z > 0 ? "front" : "rear"} tyre stands ${(-spare * 100).toFixed(1)} cm outside its arch at ${sector} degrees`);
+        report[style] = Math.max(report[style] ?? 0, Math.round(spare * 1000) / 10);
+      }
+      for (const turn of z > 0 ? [0, lock, -lock] : [0]) for (const [px, py, pz] of points) {
+        const across = (px - x) * Math.cos(turn) - (pz - z) * Math.sin(turn), along = (px - x) * Math.sin(turn) + (pz - z) * Math.cos(turn);
+        assert.ok(Math.abs(across) > half * 0.96 || Math.hypot(py - y, along) > config.wheelRadius - 0.012 || Math.hypot(py - y, along) < 0.16,
+          `${name}: something is inside the ${z > 0 ? "front" : "rear"} tyre at ${(turn * 180 / Math.PI).toFixed(0)} degrees: ${[px, py, pz].map(n => n.toFixed(3))}`);
+      }
+    }
+  }
+  // Nothing may hang into the road either: the splitters are the lowest part of a car.
+  for (const style of CAR_STYLES) {
+    const { root, wheels, cockpit } = buildCarMesh(config, CARS[0].paint, style);
+    root.remove(...wheels, ...(cockpit ? [cockpit] : []));
+    const low = new THREE.Box3().setFromObject(root).min.y - (wheelHeight - config.wheelRadius);
+    assert.ok(low > 0.03, `${style} hangs ${(low * 100).toFixed(1)} cm over the road`);
+  }
+  console.log("deepest a tyre sits, cm: " + JSON.stringify(report));
 });
 
 check("each cockpit has one instrument glass of the agreed size, facing the driver", () => {

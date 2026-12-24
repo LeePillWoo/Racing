@@ -3,7 +3,7 @@ from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, cabin,
                     skirts, splitter, wheel, wheel_well, windows)
 
 COLOURS = ("#ef7c1f", "#1b1d22")
-TRACK, ARCH = 0.965, 0.53
+TRACK, WIDTH, ARCH = 0.930, 0.325, 0.53
 EYE = [0.37, 0.315, -0.22]
 
 
@@ -21,7 +21,7 @@ def build(d):
         "inner_x": curve([(-2.62, 0.55), (0.5, 0.60), (2.56, 0.52)]),
         "inner_h": curve([(-2.62, 0.175), (-2.0, 0.19), (-1.0, 0.12), (0.5, 0.075), (1.55, 0.09), (2.3, 0.055), (2.56, 0.025)]),
         "spine_h": curve([(-2.62, 0.18), (-2.0, 0.195), (-1.0, 0.14), (0.5, 0.10), (1.55, 0.115), (2.3, 0.075), (2.56, 0.045)]),
-    }, bow=(0.13, 0.10), soft=0.09, density=d, sharp=0.35)
+    }, bow=(0.13, 0.10), soft=0.09, density=d, face=TRACK + WIDTH / 2, sharp=0.35)
     canopy = Canopy(0.74, -2.18, {
         "base_x": curve([(-2.18, 0.62), (-1.6, 0.76), (-0.8, 0.88), (0.1, 0.90), (0.74, 0.80)]),
         "base_h": curve([(-2.18, 0.15), (-1.2, 0.08), (0, 0.02), (0.74, 0.04)]),
@@ -88,7 +88,7 @@ def build(d):
     foil(rear, [(0, 0.292, -2.655, 0.030, 0.010, 0), (0.90, 0.262, -2.60, 0.030, 0.010, 0)], "carbon")
 
     hub = Part("wheel")
-    wheel(hub, 0.355, spokes=5, rim=0.310, neon=False, density=d, style="star", stripe="metal")
+    wheel(hub, WIDTH, spokes=5, rim=0.310, neon=False, density=d, style="star", stripe="metal")
     bulge = lambda part: scoop(part, shell, 0.92, 1.66, 0.24, 0.055, "carbon")
 
     def stripes(part):
@@ -96,5 +96,5 @@ def build(d):
         for f0, f1 in ((2.45, 1.86), (1.86, 0.80)):
             part.patch(shell, [(f0, 0.755), (f1, 0.755), (f1, 0.905), (f0, 0.905)], "accent", 0.0035, 9, 2)
     inside = lambda: cabin(shell, canopy, n, EYE, (0.70, -0.06), (0.075, 0.70), "triple", mirrors=dict(x=0.92, h=0.17, f=0.40, size=(0.20, 0.13, 0.12), square=0.45), extra=stripes)
-    return finish(d, n, body, trim, wheel_well(AXLE_FRONT, ARCH, 0.70) + wheel_well(AXLE_REAR, ARCH, 0.62), front, rear, hub, inside, "round"), {
+    return finish(d, n, body, trim, wheel_well(AXLE_FRONT, ARCH, 0.62) + wheel_well(AXLE_REAR, ARCH, 0.62), front, rear, hub, inside, "round", arch=ARCH), {
         "track": TRACK, "exhaust": [0.685, -0.60, -2.68], "driver": EYE, "bonnet": [0, 0.43, 0.62], "steering": seat(EYE)}

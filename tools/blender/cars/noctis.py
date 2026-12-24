@@ -3,8 +3,7 @@ import math
 from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, curve, display, foil, join, lerp, splitter, steering_wheel, tube, wheel, wheel_well)
 
 COLOURS = ("#5a1fa8", "#19e3ff")
-TRACK = 0.985
-ARCH = 0.525
+TRACK, WIDTH, ARCH = 0.950, 0.320, 0.525
 
 
 def mirrors(part, n):
@@ -74,7 +73,7 @@ def build(d):
         "inner_x": curve([(-2.4, 0.56), (-1.45, 0.62), (0.5, 0.60), (1.55, 0.58), (2.46, 0.46)]),
         "inner_h": curve([(-2.4, 0.115), (-1.9, 0.13), (-1.2, 0.09), (0, 0.02), (0.9, 0.00), (1.45, -0.022), (1.9, -0.125), (2.2, -0.255), (2.46, -0.385)]),
         "spine_h": curve([(-2.4, 0.13), (-1.9, 0.155), (-1.2, 0.12), (0, 0.06), (0.9, 0.035), (1.45, -0.035), (1.9, -0.13), (2.2, -0.235), (2.46, -0.365)]),
-    }, density=d)
+    }, density=d, face=TRACK + WIDTH / 2)
     canopy = Canopy(1.18, -1.98, {
         "base_x": curve([(-1.98, 0.50), (-1.4, 0.66), (-0.7, 0.81), (0, 0.84), (0.6, 0.79), (1.18, 0.66)]),
         "base_h": curve([(-1.98, 0.09), (-1.2, 0.06), (0, -0.04), (1.18, -0.05)]),
@@ -86,7 +85,7 @@ def build(d):
     # --- body -------------------------------------------------------------------------------
     solid = Part("solid")
     shell.add_to(solid, lambda f, v: "carbon" if v < 0.13 or (f < -1.9 and v < 0.24) else "paint")
-    wells = wheel_well(AXLE_FRONT, ARCH, 0.74) + wheel_well(AXLE_REAR, ARCH, 0.60)
+    wells = wheel_well(AXLE_FRONT, ARCH, 0.62) + wheel_well(AXLE_REAR, ARCH, 0.60)
     trim = Part("trim")
     canopy.add_to(trim, "paint")
     n = lambda k: max(2, round(k * d))
@@ -133,8 +132,8 @@ def build(d):
     shell.belt(trim, True, 0.06, lambda t: lerp(-0.72, -0.76, t), lambda t: lerp(-0.60, -0.57, t), "carbon", 0.004, (0.12, 1), b)
     for k in range(3):
         shell.belt(trim, True, 0.06, -0.725 + k * 0.045, -0.712 + k * 0.045, "metal", 0.014, (0.40, 1), b)
-    shell.belt(trim, True, 0.40, lambda t: lerp(-0.42, -0.500, min(1, t * 1.7)), lambda t: lerp(-0.375, -0.462, min(1, t * 1.7)), "carbon", 0.003, (0.05, 0.86), b)
-    shell.belt(trim, True, 0.40, lambda t: lerp(-0.405, -0.488, min(1, t * 1.7)), lambda t: lerp(-0.388, -0.470, min(1, t * 1.7)), "light", 0.010, (0.08, 0.84), b)
+    shell.belt(trim, True, 0.40, lambda t: lerp(-0.42, -0.500, min(1, t * 1.7)), lambda t: lerp(-0.375, -0.462, min(1, t * 1.7)), "carbon", 0.003, (0.50, 0.86), b)
+    shell.belt(trim, True, 0.40, lambda t: lerp(-0.405, -0.488, min(1, t * 1.7)), lambda t: lerp(-0.388, -0.470, min(1, t * 1.7)), "light", 0.010, (0.515, 0.84), b)
     for k in range(3):
         shell.belt(trim, True, 0.06, -0.575, -0.525, "light", 0.012, (0.40 + k * 0.085, 0.455 + k * 0.085), max(2, b // 3))
 
@@ -161,7 +160,7 @@ def build(d):
         trim.grid([[(side * (shell(f, 0.04)[0] + 0.060), h, f) for h in (-0.8845, -0.878)] for f in (0.9, 0.3, -0.3, -0.8)], "neon")
     mirrors(trim, n)
 
-    body = join("body", [solid.build(cutters=wells), trim.build()])
+    body = join("body", [solid.build(cutters=wells), trim.clear_wheels(ARCH).build()])
 
     # --- pieces that crash damage takes off ---------------------------------------------------
     front = Part("front")
@@ -189,8 +188,8 @@ def build(d):
         rear.grid(neck, "carbon", wrap=True)
 
     hub = Part("wheel")
-    wheel(hub, 0.335, density=d)
-    parts = [body, front.build(), rear.build(), hub.build()]
+    wheel(hub, WIDTH, density=d)
+    parts = [body, front.clear_wheels(ARCH).build(), rear.clear_wheels(ARCH).build(), hub.build()]
     if d >= 1:
         parts += [cockpit(shell, canopy, n), steering_wheel("flat", "neon")]
     return parts, {"track": TRACK, "exhaust": [0.155, -0.47, -2.52], "driver": [0, 0.275, 0.02], "bonnet": [0, 0.34, 0.95],
