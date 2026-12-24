@@ -22,7 +22,7 @@ import { RaceManager, Racer } from "../race/RaceManager";
 import { AIController, randomAIPersonality } from "../ai/AIController";
 import { RacingLine } from "../ai/RacingLine";
 import { HUD } from "../ui/HUD";
-import { PostProcessing } from "./PostProcessing";
+import { PostProcessing, buffered } from "./PostProcessing";
 import { SkidMarks } from "../vfx/SkidMarks";
 import { TireSmoke } from "../vfx/TireSmoke";
 import { Debris } from "../vfx/Debris";
@@ -103,8 +103,8 @@ export class Game {
       this.sound = new Sound(context);
       this.sound.setPaused(true);
     }
-    // With the post chain on only finished pictures land on the canvas, so smoothing it is wasted.
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !quality.post, powerPreference: "high-performance" });
+    // Where the picture is drawn to a buffer first, only the finished one lands on the canvas, and smoothing that is wasted.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !buffered(quality, track.scenery), powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * quality.renderScale);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -192,6 +192,8 @@ export class Game {
     this.updateHUD(0);
     this.setView(this.view);
     this.environment.followSun(this.playerVehicle.position());
+    onProgress(0.9, "그래픽 준비 중");
+    await this.postFX.prepare();
     onProgress(1, "READY TO RACE");
     this.lastFrameTime = performance.now();
     requestAnimationFrame(this.loop);

@@ -10,8 +10,9 @@ export interface Quality {
   label: string;
   /** Rendered pixels per CSS pixel, before the browser stretches the picture to the window. */
   renderScale: number;
-  /** Post chain: bloom, colour grade and speed blur. Without it the scene draws straight to the canvas. */
+  /** Post chain: bloom, heat haze and speed blur. */
   post: boolean;
+  /** Samples per pixel along edges. With 0 the last pass softens the finished picture instead, at a tenth of the cost. */
   samples: number;
   /** Bloom resolution as a share of the rendered picture. */
   bloomScale: number;

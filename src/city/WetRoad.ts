@@ -240,7 +240,10 @@ export class WetRoad {
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.clear();
+    // Nothing moves between here and the main picture, so that one can use the positions worked out for this.
+    scene.matrixWorldAutoUpdate = true;
     renderer.render(scene, this.mirrorCamera);
+    scene.matrixWorldAutoUpdate = false;
     renderer.setRenderTarget(previous);
   }
 }

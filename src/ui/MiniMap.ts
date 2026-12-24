@@ -9,11 +9,13 @@ export class MiniMap {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   private readonly points: THREE.Vector3[];
+  /** The course, drawn once; only the dots move. */
+  private readonly course: HTMLCanvasElement;
+  private skip = 0;
 
   constructor(private readonly path: TrackPath) {
-    this.canvas = document.createElement("canvas");
-    this.canvas.width = SIZE;
-    this.canvas.height = SIZE;
+    this.canvas = MiniMap.blank();
+    this.course = MiniMap.blank();
     this.ctx = this.canvas.getContext("2d")!;
     this.points = [...path.getSamplePoints()];
 
@@ -26,6 +28,13 @@ export class MiniMap {
     }
     const pad = 40;
     this.bounds = { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+    this.drawCourse(this.course.getContext("2d")!);
+  }
+
+  private static blank(): HTMLCanvasElement {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = SIZE;
+    return canvas;
   }
 
   get element(): HTMLCanvasElement {
@@ -42,9 +51,7 @@ export class MiniMap {
     return [offX + (x - minX) * scale, offY + (z - minZ) * scale];
   }
 
-  render(racers: Racer[]): void {
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, SIZE, SIZE);
+  private drawCourse(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = "rgba(10,14,20,0.35)";
     ctx.fillRect(0, 0, SIZE, SIZE);
 
@@ -67,7 +74,15 @@ export class MiniMap {
     const start = this.project(this.points[0].x, this.points[0].z);
     ctx.fillStyle = "#ffd27a";
     ctx.fillRect(start[0] - 4, start[1] - 4, 8, 8);
+  }
 
+  /** Dots this small move less than a pixel a frame, so every fourth frame is enough. */
+  render(racers: Racer[]): void {
+    if (this.skip-- > 0) return;
+    this.skip = 3;
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.drawImage(this.course, 0, 0);
     for (const racer of racers) {
       const pos = racer.vehicle.position();
       const [x, y] = this.project(pos.x, pos.z);

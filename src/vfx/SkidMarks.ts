@@ -70,6 +70,8 @@ export class SkidMarks {
       vertexColors: true,
       side: THREE.DoubleSide,
       transparent: true,
+      // Flat on the road, so there is no far side to draw first. Two passes also make three pick the shader anew each time.
+      forceSinglePass: true,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -4,

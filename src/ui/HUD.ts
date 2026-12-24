@@ -167,6 +167,8 @@ export class HUD {
     this.damageWings = ["front", "rear"].map(side => this.root.querySelector(`[data-el="dmg-${side}"]`)!);
   }
 
+  private shownRank = 0;
+
   update(data: HUDUpdateData): void {
     this.speedo.render(data.speedKmh, data.dt);
     this.speedValueEl.textContent = Math.round(this.speedo.value).toString();
@@ -179,7 +181,10 @@ export class HUD {
     this.bestLapEl.textContent = data.bestLapMs !== null ? `BEST ${msToClock(data.bestLapMs)}` : "BEST --:--.---";
     this.lapCountEl.textContent = `LAP ${Math.min(data.lapNumber + 1, data.totalLaps)} / ${data.totalLaps}`;
 
-    this.positionEl.innerHTML = `${data.rank}<span style="font-size:0.9rem;opacity:0.6"> / ${data.totalRacers}</span>`;
+    if (data.rank !== this.shownRank) {
+      this.shownRank = data.rank;
+      this.positionEl.innerHTML = `${data.rank}<span style="font-size:0.9rem;opacity:0.6"> / ${data.totalRacers}</span>`;
+    }
 
     this.driftEl.classList.toggle("active", data.isDrifting);
     if (data.isDrifting) {
