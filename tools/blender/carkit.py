@@ -508,7 +508,7 @@ def wheel(part, width, spokes=5, rim=0.345, neon=True, density=1.0, style="twin"
                                  ((x0, a0 - wide), (x1, a0 - wide), (x1, a0 + wide), (x0, a0 + wide))])
                 part.grid(rows, "rubber", wrap=True)
                 part.poly(rows[1], "rubber")
-    if stripe:
+    if stripe and density >= 1:
         part.lathe([(half * 0.995, rim + 0.045), (half * 1.012, rim + 0.047), (half * 1.012, rim + 0.066), (half * 0.995, rim + 0.068)], o, stripe, seg)
     # Rolled lip in metal, then a dark barrel: a bright one shows through the spokes as a blank white wall.
     part.lathe([(half * 0.80, rim), (half * 0.93, rim - 0.004), (half * 0.93, rim - 0.022), (half * 0.72, rim - 0.034)], o, "metal", seg)

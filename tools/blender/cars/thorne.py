@@ -57,7 +57,7 @@ def build(d):
     arch_lip(trim, shell, AXLE_REAR, ARCH, "paint", width=0.045, proud=0.018, steps=n(26))
     skirts(trim, shell, 0.98, -0.88, n, drop=0.03, out=0.045)
     door_mirrors(trim, 0.92, 0.17, 0.40, n, (0.20, 0.13, 0.12), square=0.45)
-    scoop(trim, shell, 0.92, 1.66, 0.24, 0.085, "carbon")
+    scoop(trim, shell, 0.92, 1.66, 0.24, 0.055, "carbon")
 
     # Face: one deep black slot with four round lamps in it, a chrome blade under it.
     shell.plate(trim, True, [(0.0, -0.36), (0.90, -0.36), (0.88, -0.055), (0.0, -0.055)], "carbon", 0.004, n(8))
@@ -88,8 +88,8 @@ def build(d):
     foil(rear, [(0, 0.292, -2.655, 0.030, 0.010, 0), (0.90, 0.262, -2.60, 0.030, 0.010, 0)], "carbon")
 
     hub = Part("wheel")
-    wheel(hub, 0.355, spokes=5, rim=0.310, neon=False, density=d, style="star", stripe="light")
-    bulge = lambda part: scoop(part, shell, 0.92, 1.66, 0.24, 0.085, "carbon")
+    wheel(hub, 0.355, spokes=5, rim=0.310, neon=False, density=d, style="star", stripe="metal")
+    bulge = lambda part: scoop(part, shell, 0.92, 1.66, 0.24, 0.055, "carbon")
 
     def stripes(part):
         bulge(part)
