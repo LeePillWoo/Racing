@@ -1,14 +1,12 @@
 import * as THREE from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { createWetNoise } from "../city/CityTextures";
-import { buildCarMesh } from "../vehicle/CarMesh";
+import { buildCarMesh, roadHeight } from "../vehicle/CarMesh";
 import { carModelsReady } from "../vehicle/CarModels";
 import type { CarModel } from "../vehicle/CarCatalog";
 import { DEFAULT_VEHICLE_CONFIG } from "../vehicle/VehicleConfig";
 import { damp } from "../utils/MathUtils";
 
-/** The road is this far below a car's origin. */
-const RIDE_HEIGHT = 1.02;
 const BACKDROP = "#070a12";
 
 /** Wet concrete: puddles mirror the car, and the rough parts smear it downwards. */
@@ -135,7 +133,7 @@ export class GarageStage {
     const { root, nightLights, brakeLights } = buildCarMesh(DEFAULT_VEHICLE_CONFIG, car.paint, car.style);
     for (const [i, material] of nightLights.entries()) material.emissiveIntensity = i === 0 ? 2.6 : 1.8;
     for (const lamp of brakeLights) (lamp.material as THREE.MeshStandardMaterial).emissiveIntensity = 1;
-    root.position.y = RIDE_HEIGHT;
+    root.position.y = -roadHeight(DEFAULT_VEHICLE_CONFIG);
     this.clearCar();
     this.scene.add(this.car = root);
     this.stale = true;

@@ -6,7 +6,7 @@ import { Instruments } from "./Instruments";
 import { Drivetrain } from "./Drivetrain";
 import { DriftSystem } from "./DriftSystem";
 import { findWallContact } from "./WallBounce";
-import { buildCarMesh, CarMeshSet, VISIBLE_STEER } from "./CarMesh";
+import { buildCarMesh, CarMeshSet, roadHeight, VISIBLE_STEER } from "./CarMesh";
 import { CarModel, DEFAULT_CAR } from "./CarCatalog";
 import { BROKEN_WHEEL_GRIP, BROKEN_WING_GRIP, CarPart, DamageModel, LOOSE_WHEEL_GRIP, LOOSE_WING_GRIP, WHEEL_PARTS } from "./Damage";
 import { clamp, damp, lerp, smoothstep } from "../utils/MathUtils";
@@ -196,7 +196,7 @@ export class Vehicle {
     this.drift = new DriftSystem(config.drift);
 
     this.meshes = buildCarMesh(config, { body: color, accent: car.paint.accent }, car.style, lightModel);
-    this.exhaust = new ExhaustFlame(this.meshes.exhaust, car.singlePipe);
+    this.exhaust = new ExhaustFlame(this.meshes.exhaust, roadHeight(config), car.singlePipe);
     if (this.meshes.cockpit) this.instruments = Instruments.fit(this.meshes.cockpit, car.paint.accent);
     this.meshes.root.add(this.exhaust.root);
     scene.add(this.meshes.root);

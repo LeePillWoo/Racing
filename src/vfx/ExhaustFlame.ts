@@ -78,12 +78,11 @@ const FLAT_VERTEX = "varying vec2 vAt; void main() { vAt = position.xy; gl_Posit
 
 /** The jet's strip runs from the pipe (y 0) to the tip (y 1); the other two are plain squares. */
 const strip = new THREE.PlaneGeometry(2, 1, 1, 10).translate(0, 0.5, 0), square = new THREE.PlaneGeometry(2, 2);
-const ROAD_Y = -0.99;
 
 /**
  * The boost burning at the tailpipe: a short blue jet with bright beads in it, the glare of the pipe
  * mouth, and the light it throws on the road. A pipe set off-centre gets a twin on the other side,
- * unless the car has only the one.
+ * unless the car has only the one. `road` is the height of the road, seen from the car.
  */
 export class ExhaustFlame {
   readonly root = new THREE.Group();
@@ -91,7 +90,7 @@ export class ExhaustFlame {
   private readonly uniforms = { time: { value: 0 }, power: { value: 0 }, seed: { value: Math.random() * 40 } };
   private power = 0;
 
-  constructor(pipe = new THREE.Vector3(), single = false) {
+  constructor(pipe: THREE.Vector3, road: number, single = false) {
     this.root.name = "exhaust-flame";
     this.root.add(this.plume);
     this.root.position.set(single ? pipe.x : 0, pipe.y, pipe.z);
@@ -110,7 +109,7 @@ export class ExhaustFlame {
     }
     const spill = layer(square, FLAT_VERTEX, SPILL_FRAGMENT, 12);
     spill.name = "spill";
-    spill.position.set(0, ROAD_Y - pipe.y, -1.5);
+    spill.position.set(0, road + 0.03 - pipe.y, -1.5);
     this.plume.visible = false;
   }
 

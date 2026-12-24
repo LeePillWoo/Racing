@@ -20,7 +20,12 @@ export class Instruments {
     return glass && new Instruments(glass, accent);
   }
 
-  private constructor(glass: THREE.Mesh, private readonly accent: THREE.ColorRepresentation) {
+  private readonly accent: string;
+
+  private constructor(glass: THREE.Mesh, accent: THREE.ColorRepresentation) {
+    // Some cars are trimmed in black, which would vanish on the dark display.
+    const trim = new THREE.Color(accent), hsl = trim.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+    this.accent = "#" + trim.setHSL(hsl.h, hsl.s, Math.max(hsl.l, 0.6), THREE.SRGBColorSpace).getHexString();
     glass.geometry.computeBoundingBox();
     const box = glass.geometry.boundingBox!, size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
     const canvas = document.createElement("canvas");
@@ -41,7 +46,7 @@ export class Instruments {
     const state = `${lit}|${speed}|${t.gear}|${t.boosting}`;
     if (state === this.shown) return;
     this.shown = state;
-    const c = this.context, accent = "#" + new THREE.Color(this.accent).getHexString();
+    const c = this.context, accent = this.accent;
     c.fillStyle = "#05080f"; c.fillRect(0, 0, WIDTH, HEIGHT);
     // The rim of the wheel covers the top corners, so everything sits low and towards the middle.
     for (let i = 0; i < 24; i++) {

@@ -15,6 +15,13 @@ export const modelFile = (style: CarStyle): string => `models/cars/${style}.glb`
  */
 export const VISIBLE_STEER = 0.6;
 
+/** How far the car's weight presses the wheels up into the body once it has stopped bouncing. */
+const SAG = 0.087;
+/** Height of the axles, seen from the car, once it stands on its springs. */
+export const axleHeight = (config: VehicleConfig): number => config.connectionPointY - config.suspensionRestLength + SAG;
+/** Height of the road, seen the same way. */
+export const roadHeight = (config: VehicleConfig): number => axleHeight(config) - config.wheelRadius;
+
 export interface CarPaint {
   body: THREE.ColorRepresentation;
   accent: THREE.ColorRepresentation;
@@ -188,7 +195,7 @@ export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarS
   rearWing.name = "rear-wing";
   root.add(frontWing, rearWing);
 
-  const wheelY = config.connectionPointY - config.suspensionRestLength;
+  const wheelY = axleHeight(config);
   const wheels = Array.from({ length: 4 }, (_, i) => {
     // The hub is what the chassis steers and spins; the tyre inside it is the one modelled wheel,
     // turned round on the left-hand side so its face still points outwards.

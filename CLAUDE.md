@@ -65,7 +65,7 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 
 ## 새 차 넣기
 
-1. `tools/blender/cars/noctis.py`를 복사해 `tools/blender/cars/<이름>.py`를 만든다. 좌표는 게임 좌표 그대로다: x는 좌우(+가 차의 왼쪽), h는 높이(도로 -1.02, 차축 -0.56), f는 앞뒤(차축 +1.55, -1.45). 도구는 `carkit.py`에 있다.
+1. `tools/blender/cars/noctis.py`를 복사해 `tools/blender/cars/<이름>.py`를 만든다. 좌표는 게임 좌표 그대로다: x는 좌우(+가 차의 왼쪽), h는 높이(도로 -1.02, 차축 -0.56. 게임에서 차 무게로 눌리는 만큼은 `build_car.py`가 내보낼 때 올린다), f는 앞뒤(차축 +1.55, -1.45). 도구는 `carkit.py`에 있다.
 2. 돌려준 값에 조각과 위치를 담는다. 조각은 `body`, `front`, `rear`, `wheel`, `cockpit`, `steering`. 위치는 `track`, `exhaust`, `driver`(운전자 눈), `bonnet`, `steering`.
 3. 만든다. 전체 모델과 상대 차용 가벼운 모델(`<이름>_lod`)이 한 파일에 들어간다.
    ```sh

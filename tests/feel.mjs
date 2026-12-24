@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const THREE = await import("three");
 const { loadRapier, PhysicsWorld } = await import("../src/physics/PhysicsWorld.ts");
 const { Vehicle } = await import("../src/vehicle/Vehicle.ts");
-const { CAR_STYLES, loadCarModels, modelFile } = await import("../src/vehicle/CarMesh.ts");
+const { buildCarMesh, roadHeight, CAR_STYLES, loadCarModels, modelFile } = await import("../src/vehicle/CarMesh.ts");
 const { CARS, FEATURED_CAR } = await import("../src/vehicle/CarCatalog.ts");
 const { configFor, specFor } = await import("../src/vehicle/CarSpecs.ts");
 const { DEFAULT_VEHICLE_CONFIG } = await import("../src/vehicle/VehicleConfig.ts");
@@ -108,7 +108,7 @@ check("the colours of a car have names that tell them apart", () => {
 
 check("the boost lights with a flare, burns steadily and dies away, from one pipe or two", () => {
   for (const [x, single, layers] of [[0, false, 3], [0.2, false, 5], [-0.7, true, 3]]) {
-    const flame = new ExhaustFlame(new THREE.Vector3(x, -0.5, -2), single), plume = flame.root.children[0];
+    const flame = new ExhaustFlame(new THREE.Vector3(x, -0.5, -2), -0.9, single), plume = flame.root.children[0];
     assert.equal(plume.children.length, layers);
     assert.equal(flame.root.position.x, single ? x : 0, "a lone pipe burns where it is, and its light with it");
     assert.equal(plume.visible, false);
@@ -166,5 +166,17 @@ check("reduced motion takes the shake, the lean and the lens kick down, and a jo
   assert.ok(calm.shake < full.shake * 0.6 && calm.roll < full.roll * 0.6 && calm.lens < full.lens - 2);
   assert.ok(full.roll < 0.2, "even the full show may not tip the horizon far");
   assert.ok(full.settled < 0.01);
+});
+check("a car at rest stands where the garage and the boost's glow take the road to be", () => {
+  for (const car of CARS) {
+    const { vehicle, drive } = onFlat(car); drive(6);
+    vehicle.syncVisuals(); vehicle.meshes.root.updateMatrixWorld(true);
+    const parked = buildCarMesh(vehicle.config, car.paint, car.style), road = -vehicle.position().y;
+    for (const [i, wheel] of vehicle.meshes.wheels.entries())
+      assert.ok(Math.abs(wheel.position.y - parked.wheels[i].position.y) < 0.02, `${car.id}: wheel ${i} ${wheel.position.y.toFixed(3)} / ${parked.wheels[i].position.y.toFixed(3)}`);
+    assert.ok(Math.abs(road - roadHeight(vehicle.config)) < 0.02, `${car.id}: road ${road.toFixed(3)} / ${roadHeight(vehicle.config).toFixed(3)}`);
+    const glow = vehicle.meshes.root.getObjectByName("spill").getWorldPosition(new THREE.Vector3()).y;
+    assert.ok(glow > 0 && glow < 0.08, `${car.id}: the glow lies ${glow.toFixed(3)} over the road`);
+  }
 });
 console.log(`Completed ${count} feel checks.`);
