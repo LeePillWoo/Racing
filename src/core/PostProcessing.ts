@@ -103,6 +103,29 @@ const FinishShader = {
  */
 export const buffered = (quality: Quality, scenery: TrackDef["scenery"]): boolean => quality.post || scenery === "city";
 
+/**
+ * Puts every shape in the scene in the picture: hidden, behind the camera, or not in use yet. Returns the way back.
+ *
+ * A shader that is ready is still not finished on Windows: Direct3D completes it at the first shape drawn with it,
+ * which for car paint takes seconds. A rival coming into view for the first time would freeze the race.
+ */
+function showEverything(scene: THREE.Scene): () => void {
+  const undo: (() => void)[] = [], lit = new Set<THREE.Object3D>();
+  scene.traverseVisible(object => { if (object instanceof THREE.Light) lit.add(object); });
+  scene.traverse(object => {
+    const { visible, frustumCulled } = object;
+    undo.push(() => { object.visible = visible; object.frustumCulled = frustumCulled; });
+    // The number of lights is part of every shader, so those that are off stay off.
+    object.visible = !(object instanceof THREE.Light) || lit.has(object);
+    object.frustumCulled = false;
+    // Skid marks and sparks start with nothing to draw.
+    if (object instanceof THREE.InstancedMesh && object.count === 0) { object.count = 1; undo.push(() => { object.count = 0; }); }
+    const range = (object as Partial<THREE.Mesh>).geometry?.drawRange;
+    if (range?.count === 0) { range.count = 3; undo.push(() => { range.count = 0; }); }
+  });
+  return () => undo.forEach(step => step());
+}
+
 /** Draws the finished frame: through the post chain, or straight to the canvas. */
 export class PostProcessing {
   private readonly composer?: EffectComposer;
@@ -162,6 +185,18 @@ export class PostProcessing {
     const ready = this.renderer.compileAsync(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
     await ready;
+    const restore = showEverything(this.scene);
+    this.render(0);
+    restore();
+    await this.drawn();
+  }
+  /** Resolves once the graphics card has worked through all it was given, without holding up the page. */
+  private async drawn(): Promise<void> {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!done) return;
+    gl.flush();
+    while (!gl.isContextLost() && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED) await new Promise(resolve => setTimeout(resolve, 30));
+    gl.deleteSync(done);
   }
   /** `blur` is how hard the edges streak, 0 for none; the camera decides. */
   render(blur: number): void {

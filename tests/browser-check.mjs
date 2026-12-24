@@ -10,6 +10,7 @@ mkdirSync("artifacts", { recursive: true });
 // countdown alone outlasts the timeouts below. These flags put it on the real GPU when there is one.
 const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.setDefaultTimeout(120000); // a click waits out shaders being made, which is slow on a busy machine
 const errors = [], warnings = [];
 page.on("pageerror", error => errors.push(error.message));
 page.on("console", message => {
@@ -201,6 +202,7 @@ try {
 
   const mobileContext = await browser.newContext({ viewport: { width: 640, height: 1138 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   const mobile = await mobileContext.newPage();
+  mobile.setDefaultTimeout(120000); // a click waits out shaders being made, which is slow on a busy machine
   mobile.on("pageerror", error => errors.push(error.message));
   await mobile.goto(BASE);
   await mobile.locator("#start-button").waitFor({ state: "visible", timeout: 60000 });
@@ -282,6 +284,7 @@ try {
   const tours = {};
   for (const id of ["switchback-park", "infinity-drift"]) {
     const tour = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    tour.setDefaultTimeout(120000); // a click waits out shaders being made, which is slow on a busy machine
     tour.on("pageerror", error => errors.push(id + ": " + error.message));
     tour.on("console", message => { if (message.type() === "error") errors.push(id + ": " + message.text()); });
     await tour.goto(BASE);
@@ -310,6 +313,7 @@ try {
 
   // The pause screen has to offer a way back out of the race.
   const menuPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  menuPage.setDefaultTimeout(120000); // a click waits out shaders being made, which is slow on a busy machine
   menuPage.on("pageerror", error => errors.push("menu: " + error.message));
   menuPage.on("console", message => { if (message.type() === "error") errors.push("menu: " + message.text()); });
   // Picture and view chosen on the start screen have to reach the race. This one runs in the city.
