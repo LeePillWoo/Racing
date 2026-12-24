@@ -27,9 +27,11 @@ const { RaceManager } = await import("../src/race/RaceManager.ts");
 const { loadRapier, PhysicsWorld } = await import("../src/physics/PhysicsWorld.ts");
 const { Vehicle } = await import("../src/vehicle/Vehicle.ts");
 // Every Vehicle builds its shell from the car models, so they have to be in before the first one.
-const { loadCarModels } = await import("../src/vehicle/CarMesh.ts");
-await loadCarModels(["cars.glb", "cars/noctis.glb"].map(name => {
-  const file = readFileSync(new URL("../public/models/" + name, import.meta.url));
+const { CARS } = await import("../src/vehicle/CarCatalog.ts");
+const { buildCarMesh, loadCarModels, modelFile } = await import("../src/vehicle/CarMesh.ts");
+const CAR_STYLES = [...new Set(CARS.map(car => car.style))];
+await loadCarModels(CAR_STYLES.map(style => {
+  const file = readFileSync(new URL("../public/" + modelFile(style), import.meta.url));
   return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
 }));
 const { engineTorqueNm, Drivetrain, DEFAULT_DRIVETRAIN } = await import("../src/vehicle/Drivetrain.ts");
@@ -901,8 +903,6 @@ check("a wheel that has come off stops driving and stops gripping", () => {
   world.world.free();
 });
 
-const { CARS } = await import("../src/vehicle/CarCatalog.ts");
-const { buildCarMesh } = await import("../src/vehicle/CarMesh.ts");
 check("every car in the garage builds its own shell, with front and rear pieces that can come off", () => {
   const trianglesByStyle = new Map();
   for (const model of CARS) {
@@ -927,11 +927,11 @@ check("every car in the garage builds its own shell, with front and rear pieces 
     if (previous === undefined) trianglesByStyle.set(model.style, triangles);
     else assert.equal(triangles, previous, model.id + " should build the same shell as its stablemate");
   }
-  assert.equal(trianglesByStyle.size, 5, "the garage should cover every shell");
+  assert.equal(trianglesByStyle.size, CAR_STYLES.length, "the garage should cover every shell");
   for (const triangles of trianglesByStyle.values()) {
     assert.ok(triangles > 5000, "shells should carry real detail, got " + triangles + " triangles");
   }
-  assert.equal(new Set(trianglesByStyle.values()).size, 5, "each shell must really be a different model");
+  assert.equal(new Set(trianglesByStyle.values()).size, CAR_STYLES.length, "each shell must really be a different model");
   console.log(JSON.stringify({ shellTriangles: Object.fromEntries(trianglesByStyle) }));
 });
 
@@ -962,29 +962,30 @@ check("sprayed panels are lacquered and glossy while rubber and carbon stay matt
 });
 
 check("the driver's view swaps the outer body for a cockpit, and the way back is clean", () => {
-  const car = CARS.find(model => model.style === "noctis");
-  const world = new PhysicsWorld(rapier), scene = new THREE.Scene();
-  const vehicle = new Vehicle(rapier, world.world, scene, new THREE.Vector3(0, 1, 0), 0, car.paint.body, DEFAULT_VEHICLE_CONFIG, car);
-  const { root, cockpit, steering, eyes, frontWing } = vehicle.meshes;
-  assert.ok(cockpit && steering, "the shell must bring its own cockpit and steering wheel");
-  // Only what can actually be seen: a hidden parent hides its children, and a part scaled to nothing is gone.
-  const drawn = () => { let n = 0; root.traverseVisible(o => { if (o.isMesh && o.getWorldScale(new THREE.Vector3()).x > 0.01) n++; }); return n; };
-  root.updateMatrixWorld(true);
-  const outside = drawn();
-  assert.equal(cockpit.visible, false, "nobody outside pays for the cockpit");
-  vehicle.setInside(true); root.updateMatrixWorld(true);
-  let cockpitMeshes = 0; cockpit.traverse(o => { if (o.isMesh) cockpitMeshes++; });
-  assert.equal(drawn(), cockpitMeshes, "from the seat only the cockpit may be drawn");
-  // Nothing modelled may stand between the driver's eye and the road ahead.
-  const ray = new THREE.Raycaster(eyes.driver.clone(), new THREE.Vector3(0, -0.055, 1).normalize(), 0, 6);
-  assert.equal(ray.intersectObject(cockpit, true).length, 0, "the driver has to see out");
-  vehicle.setInside(false); root.updateMatrixWorld(true);
-  assert.equal(drawn(), outside); assert.equal(frontWing.scale.x, 1);
-  // The version rivals wear is the same car for less.
-  const triangles = group => { let n = 0; group.traverse(o => { if (o.isMesh) n += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; }); return n; };
-  const light = buildCarMesh(DEFAULT_VEHICLE_CONFIG, car.paint, car.style, true).root;
-  assert.ok(triangles(light) < triangles(buildCarMesh(DEFAULT_VEHICLE_CONFIG, car.paint, car.style).root) * 0.5, "the light model must be light");
-  world.world.free();
+  for (const car of CARS) {
+    const world = new PhysicsWorld(rapier), scene = new THREE.Scene();
+    const vehicle = new Vehicle(rapier, world.world, scene, new THREE.Vector3(0, 1, 0), 0, car.paint.body, DEFAULT_VEHICLE_CONFIG, car);
+    const { root, cockpit, steering, eyes, frontWing } = vehicle.meshes;
+    assert.ok(cockpit && steering, car.id + " must bring its own cockpit and steering wheel");
+    // Only what can actually be seen: a hidden parent hides its children, and a part scaled to nothing is gone.
+    const drawn = () => { let n = 0; root.traverseVisible(o => { if (o.isMesh && o.getWorldScale(new THREE.Vector3()).x > 0.01) n++; }); return n; };
+    root.updateMatrixWorld(true);
+    const outside = drawn();
+    assert.equal(cockpit.visible, false, "nobody outside pays for the cockpit");
+    vehicle.setInside(true); root.updateMatrixWorld(true);
+    let cockpitMeshes = 0; cockpit.traverse(o => { if (o.isMesh) cockpitMeshes++; });
+    assert.equal(drawn(), cockpitMeshes, "from the seat only the cockpit may be drawn");
+    // Nothing modelled may stand between the driver's eye and the road ahead.
+    const ray = new THREE.Raycaster(eyes.driver.clone(), new THREE.Vector3(0, -0.055, 1).normalize(), 0, 6);
+    assert.equal(ray.intersectObject(cockpit, true).length, 0, car.id + ": the driver has to see out");
+    vehicle.setInside(false); root.updateMatrixWorld(true);
+    assert.equal(drawn(), outside); assert.equal(frontWing.scale.x, 1);
+    // The version rivals wear is the same car for less.
+    const triangles = group => { let n = 0; group.traverse(o => { if (o.isMesh) n += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; }); return n; };
+    const light = buildCarMesh(DEFAULT_VEHICLE_CONFIG, car.paint, car.style, true).root;
+    assert.ok(triangles(light) < triangles(buildCarMesh(DEFAULT_VEHICLE_CONFIG, car.paint, car.style).root) * 0.5, car.id + ": the light model must be light");
+    world.world.free();
+  }
 });
 
 check("no car's own bodywork stands in front of its driver or bonnet camera", () => {
@@ -1016,7 +1017,7 @@ check("the view key steps through every camera and back, and each one looks down
   for (let i = 0; i < VIEWS.length; i++) { seen.add(view); view = nextView(view); }
   assert.equal(seen.size, VIEWS.length); assert.equal(view, VIEWS[0].id);
   const world = new PhysicsWorld(rapier);
-  for (const model of [CARS[0], CARS.find(car => car.style === "noctis")]) for (const { id } of VIEWS) {
+  for (const model of CARS) for (const { id } of VIEWS) {
     const vehicle = new Vehicle(rapier, world.world, new THREE.Scene(), new THREE.Vector3(0, 1, 0), 0, "#fff", DEFAULT_VEHICLE_CONFIG, model);
     vehicle.syncVisuals();
     const lens = new THREE.PerspectiveCamera(56, 16 / 9), camera = new ChaseCamera(lens, id);

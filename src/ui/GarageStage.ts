@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { createWetNoise } from "../city/CityTextures";
-import { buildCarMesh, loadCarModels } from "../vehicle/CarMesh";
+import { buildCarMesh } from "../vehicle/CarMesh";
+import { carModelsReady } from "../vehicle/CarModels";
 import type { CarModel } from "../vehicle/CarCatalog";
 import { DEFAULT_VEHICLE_CONFIG } from "../vehicle/VehicleConfig";
 import { damp } from "../utils/MathUtils";
@@ -48,12 +49,6 @@ void main() {
 }`,
 };
 
-let ready: Promise<void> | undefined;
-/** The shells are parsed once, whichever of the garage and the race needs them first. */
-export function carModelsReady(): Promise<void> {
-  return ready ??= loadCarModels().catch(error => { ready = undefined; throw error; });
-}
-
 /** The car on its turntable: a small scene with a renderer of its own, gone before the race starts. */
 export class GarageStage {
   private readonly renderer: THREE.WebGLRenderer;
@@ -67,6 +62,7 @@ export class GarageStage {
   private pitch = 0.13;
   private shownYaw = -0.62;
   private shownPitch = 0.13;
+  private asked = 0;
   private last = 0;
   private frame = 0;
   private turning: boolean;
@@ -132,7 +128,10 @@ export class GarageStage {
   }
 
   async show(car: CarModel): Promise<void> {
-    await carModelsReady();
+    const turn = ++this.asked;
+    await carModelsReady([car.style]);
+    // A slower file for a car since passed over must not push out the one now chosen.
+    if (turn !== this.asked) return;
     const { root, nightLights, brakeLights } = buildCarMesh(DEFAULT_VEHICLE_CONFIG, car.paint, car.style);
     for (const [i, material] of nightLights.entries()) material.emissiveIntensity = i === 0 ? 2.6 : 1.8;
     for (const lamp of brakeLights) (lamp.material as THREE.MeshStandardMaterial).emissiveIntensity = 1;
@@ -197,6 +196,7 @@ export class GarageStage {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.asked = -1;
     this.resizer.disconnect();
     this.space.removeEventListener("pointerdown", this.onDown);
     this.space.removeEventListener("pointermove", this.onMove);

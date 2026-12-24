@@ -1,10 +1,14 @@
 import { CARS, CarModel, FEATURED_CAR } from "../vehicle/CarCatalog";
 import { SPEC_LABELS, specFor } from "../vehicle/CarSpecs";
-import { PAINTS, GarageChoice, chosenCar, loadGarage, paintOf, painted, saveGarage } from "../core/Garage";
+import { GarageChoice, chosenCar, loadGarage, paintId, paintName, painted, paintsOf, saveGarage } from "../core/Garage";
 import { loadMotion } from "../core/Settings";
 import { GarageStage } from "./GarageStage";
 
 type DrawThumb = (canvas: HTMLCanvasElement, car: CarModel) => void;
+const mark = (button: HTMLElement, on: boolean): void => {
+  button.classList.toggle("selected", on);
+  button.setAttribute("aria-checked", String(on));
+};
 const byId = (id: string): HTMLElement => document.getElementById(id)!;
 
 /**
@@ -14,7 +18,6 @@ const byId = (id: string): HTMLElement => document.getElementById(id)!;
 export class GarageScreen {
   private readonly choice: GarageChoice = loadGarage();
   private readonly cards = new Map<string, HTMLButtonElement>();
-  private readonly swatches = new Map<string, HTMLButtonElement>();
   private readonly rows = SPEC_LABELS.map(([key, label]) => {
     const row = document.createElement("div"), name = document.createElement("span"), bar = document.createElement("div");
     const fill = document.createElement("i"), mark = document.createElement("b"), value = document.createElement("span"), change = document.createElement("span");
@@ -38,13 +41,6 @@ export class GarageScreen {
       card.addEventListener("click", () => this.selectCar(car));
       this.cards.set(car.id, card); byId("car-select").append(card);
       drawThumb(thumb, painted(this.choice, car));
-    }
-    for (const paint of PAINTS) {
-      const button = document.createElement("button");
-      button.type = "button"; button.className = "swatch"; button.dataset.paint = paint.id; button.title = paint.label;
-      button.setAttribute("role", "radio"); button.setAttribute("aria-label", paint.label);
-      button.addEventListener("click", () => this.selectPaint(paint.id));
-      this.swatches.set(paint.id, button); byId("paint-select").append(button);
     }
     byId("garage-button").addEventListener("click", () => this.open());
     byId("garage-back").addEventListener("click", () => this.close());
@@ -70,22 +66,13 @@ export class GarageScreen {
   }
 
   private refresh(): void {
-    const car = this.car, paint = paintOf(this.choice, car);
+    const car = this.car;
     saveGarage(this.choice);
-    for (const [group, current] of [[this.cards, car.id], [this.swatches, paint.id]] as const) {
-      group.forEach((button, id) => {
-        button.classList.toggle("selected", id === current);
-        button.setAttribute("aria-checked", String(id === current));
-      });
-    }
-    const factory = CARS.find(entry => entry.id === car.id)!.paint;
-    for (const entry of PAINTS) {
-      const { body, accent } = entry.paint ?? factory, style = this.swatches.get(entry.id)!.style;
-      style.setProperty("--body", String(body)); style.setProperty("--accent", String(accent));
-    }
+    this.cards.forEach((card, id) => mark(card, id === car.id));
+    this.showPaints(car);
     byId("garage-car-name").textContent = car.name;
     byId("garage-car-blurb").textContent = car.blurb;
-    byId("paint-name").textContent = paint.label;
+    byId("paint-name").textContent = paintName(car.paint);
     const spec = specFor(car), other = this.previous && specFor(this.previous);
     for (const { key, row, fill, mark, value, change } of this.rows) {
       const difference = other ? spec[key] - other[key] : 0;
@@ -98,6 +85,23 @@ export class GarageScreen {
     }
     byId("compare-note").textContent = this.previous ? `세로선은 ${this.previous.name}` : "다른 차를 고르면 지금 차와 비교합니다";
     this.onChange(car);
+  }
+
+  /** Each car comes in colours of its own, so the row is rebuilt when the car changes. */
+  private showPaints(car: CarModel): void {
+    const row = byId("paint-select");
+    if (row.dataset.car !== car.id) {
+      row.dataset.car = car.id;
+      row.replaceChildren(...paintsOf(CARS.find(entry => entry.id === car.id)!).map(paint => {
+        const button = document.createElement("button");
+        button.type = "button"; button.className = "swatch"; button.dataset.paint = paintId(paint); button.title = paintName(paint);
+        button.setAttribute("role", "radio"); button.setAttribute("aria-label", paintName(paint));
+        button.style.setProperty("--body", String(paint.body)); button.style.setProperty("--accent", String(paint.accent));
+        button.addEventListener("click", () => this.selectPaint(paintId(paint)));
+        return button;
+      }));
+    }
+    for (const button of row.children) mark(button as HTMLElement, (button as HTMLElement).dataset.paint === paintId(car.paint));
   }
 
   private open(): void {

@@ -1,6 +1,8 @@
 import { mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+// The catalogue is plain data with type annotations, which Node reads as it is.
+const { CARS } = await import("../src/vehicle/CarCatalog.ts");
 const BASE = process.env.GAME_URL ?? "http://127.0.0.1:5173/";
 mkdirSync("artifacts", { recursive: true });
 // Headless Chromium renders in software unless asked not to, and at one frame a second the
@@ -19,13 +21,13 @@ try {
   await page.waitForTimeout(600);
   assert.equal(await page.locator(".track-card").count(), 4, "the grid should offer four circuits");
   assert.equal(await page.locator(".track-card.selected").count(), 1);
-  assert.equal(await page.locator(".car-card").count(), 9, "the garage should offer nine cars");
+  assert.equal(await page.locator(".car-card").count(), CARS.length, "the garage should offer every car in the catalogue");
   assert.equal(await page.locator(".track-card").first().getAttribute("data-track"), "neon-district", "the new circuit leads");
   await page.locator('.track-card[data-track="apex-gp"]').click();
   assert.equal(await page.locator(".car-card.selected").count(), 1);
   await page.locator("#garage-button").click();
-  await page.locator('.car-card[data-car="hornet-v8"]').click();
-  assert.equal(await page.locator('.car-card[data-car="hornet-v8"]').getAttribute("aria-checked"), "true");
+  await page.locator('.car-card[data-car="thorne-v8"]').click();
+  assert.equal(await page.locator('.car-card[data-car="thorne-v8"]').getAttribute("aria-checked"), "true");
   await page.locator("#garage-back").click();
   await page.screenshot({ path: "artifacts/start-desktop.png" });
   await page.locator("#start-button").click();
@@ -159,7 +161,7 @@ try {
   assert.ok(crash.goneMarkers > 0, "the panel must mark the parts that have gone");
   assert.equal(crash.stillLoose, 0, "a part that has gone must stop being marked as merely loose");
   await page.keyboard.press("KeyR");
-  await page.waitForTimeout(400);
+  await simulate(400);
   const repaired = await page.evaluate(() => ({
     broken: window.__racing.playerVehicle.telemetry.brokenParts,
     wingVisible: window.__racing.playerVehicle.meshes.frontWing.visible,
@@ -187,7 +189,7 @@ try {
     ai: window.__racing.aiEntries.map(e => ({ name: e.racer.name, speed: e.vehicle.telemetry.speedKmh, progress: e.racer.distanceTraveled })),
   }));
   assert.equal(diagnostics.cars, 12);
-  assert.equal(diagnostics.playerCar, "hornet-v8", "the picked car must be the one you drive");
+  assert.equal(diagnostics.playerCar, "thorne-v8", "the picked car must be the one you drive");
   assert.equal(diagnostics.reflectionProbe, true, "the sky has to be baked into a reflection probe");
   assert.ok(diagnostics.environmentIntensity > 0);
   assert.ok(diagnostics.shells.length >= 3, "the grid must field a mixed set of shells: " + diagnostics.shells);

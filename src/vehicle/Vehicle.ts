@@ -196,7 +196,7 @@ export class Vehicle {
     this.drift = new DriftSystem(config.drift);
 
     this.meshes = buildCarMesh(config, { body: color, accent: car.paint.accent }, car.style, lightModel);
-    this.exhaust = new ExhaustFlame(this.meshes.exhaust);
+    this.exhaust = new ExhaustFlame(this.meshes.exhaust, car.singlePipe);
     if (this.meshes.cockpit) this.instruments = Instruments.fit(this.meshes.cockpit, car.paint.accent);
     this.meshes.root.add(this.exhaust.root);
     scene.add(this.meshes.root);

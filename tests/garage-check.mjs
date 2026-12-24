@@ -23,7 +23,7 @@ try {
 
   // Every car stands in the garage, whatever the catalogue holds. The last one goes to the race.
   const cards = page.locator("#garage-screen .car-card"), total = await cards.count();
-  let name, id;
+  let name, id, colour;
   for (let i = 0; i < total; i++) {
     await cards.nth(i).click(); await ready();
     name = await shown(); id = await cards.nth(i).getAttribute("data-car");
@@ -31,7 +31,8 @@ try {
     assert.equal(await page.locator(".spec").count(), 4);
   }
   assert.match(await page.locator("#compare-note").textContent(), /세로선/);
-  const swatch = page.locator(".swatch").nth(3); await swatch.click();
+  assert.ok(await page.locator(".swatch").count() >= 4, "every car comes in colours of its own");
+  const swatch = page.locator(".swatch").nth(3); await swatch.click(); colour = await swatch.getAttribute("data-paint");
   assert.equal(await swatch.getAttribute("aria-checked"), "true");
   await page.locator("#garage-view").focus(); await page.keyboard.press("ArrowLeft");
   await page.locator('#garage-screen [data-group="quality"] [data-value="low"]').click();
@@ -58,9 +59,10 @@ try {
   const race = await page.evaluate(() => {
     const g = window.__racing;
     return { car: g.playerVehicle.car.id, body: "#" + g.playerVehicle.meshes.bodyMaterial.color.getHexString(), quality: g.quality.id,
-      lively: g.chaseCamera.lively, volume: g.sound.volume, canvases: document.querySelectorAll("#garage-screen canvas").length };
+      rivals: g.aiEntries.map(e => e.vehicle.car.id), lively: g.chaseCamera.lively, volume: g.sound.volume, canvases: document.querySelectorAll("#garage-screen canvas").length };
   });
-  assert.equal(race.car, id); assert.equal(race.body, "#b3122a"); assert.equal(race.quality, "low");
+  assert.equal(race.car, id); assert.equal(race.body, colour); assert.equal(race.quality, "low");
+  assert.equal(new Set([race.car, ...race.rivals]).size, 8, "eight cars, all different: " + race.rivals);
   assert.equal(race.lively, 0); assert.equal(race.volume, "low");
   await page.locator("#pause-button").click();
   await page.locator('#pause-screen [data-group="motion"] [data-value="full"]').click();

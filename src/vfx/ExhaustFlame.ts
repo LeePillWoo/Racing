@@ -82,7 +82,8 @@ const ROAD_Y = -0.99;
 
 /**
  * The boost burning at the tailpipe: a short blue jet with bright beads in it, the glare of the pipe
- * mouth, and the light it throws on the road. A pipe set off-centre gets a twin on the other side.
+ * mouth, and the light it throws on the road. A pipe set off-centre gets a twin on the other side,
+ * unless the car has only the one.
  */
 export class ExhaustFlame {
   readonly root = new THREE.Group();
@@ -90,10 +91,10 @@ export class ExhaustFlame {
   private readonly uniforms = { time: { value: 0 }, power: { value: 0 }, seed: { value: Math.random() * 40 } };
   private power = 0;
 
-  constructor(pipe = new THREE.Vector3()) {
+  constructor(pipe = new THREE.Vector3(), single = false) {
     this.root.name = "exhaust-flame";
     this.root.add(this.plume);
-    this.root.position.set(0, pipe.y, pipe.z);
+    this.root.position.set(single ? pipe.x : 0, pipe.y, pipe.z);
     const layer = (geometry: THREE.BufferGeometry, vertexShader: string, fragmentShader: string, order: number): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
         uniforms: this.uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false,
@@ -103,7 +104,7 @@ export class ExhaustFlame {
       this.plume.add(mesh);
       return mesh;
     };
-    for (const x of Math.abs(pipe.x) > 0.02 ? [pipe.x, -pipe.x] : [0]) {
+    for (const x of !single && Math.abs(pipe.x) > 0.02 ? [pipe.x, -pipe.x] : [0]) {
       layer(strip, JET_VERTEX, JET_FRAGMENT, 16).position.x = x;
       layer(square, MOUTH_VERTEX, MOUTH_FRAGMENT, 17).position.x = x;
     }

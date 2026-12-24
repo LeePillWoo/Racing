@@ -38,7 +38,7 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 | `src/core/` | `Game.ts`(조립과 루프), `Quality.ts`(화질 단계), `Settings.ts`(화면 흔들림), `Garage.ts`(고른 차와 색), `PostProcessing.ts`(블룸, 속도 번짐, 색보정), 입력 |
 | `src/city/` | 비 오는 도심. `NeonCity.ts`(건물, 간판, 가로등 배치), `WetRoad.ts`(젖은 도로와 반사), `Rain.ts`, `CityTextures.ts`(코드로 그린 창문, 가게, 간판) |
 | `src/track/` | 코스 정의(`TrackCatalog.ts`), 중심선, 충돌벽, 낮 서킷의 풍경 |
-| `src/vehicle/` | 물리, 변속기, 드리프트, 파손, 차 목록(`CarCatalog.ts`), 차별 성능(`CarSpecs.ts`), 움직이는 계기판(`Instruments.ts`), 모델 불러오기와 재질(`CarMesh.ts`) |
+| `src/vehicle/` | 물리, 변속기, 드리프트, 파손, 차 목록(`CarCatalog.ts`), 차별 성능(`CarSpecs.ts`), 움직이는 계기판(`Instruments.ts`), 모델 조립과 재질(`CarMesh.ts`), 모델 받기(`CarModels.ts`), 옆모습 그림(`CarThumb.ts`) |
 | `src/camera/` | 시점 네 가지(`Views.ts`)와 카메라 움직임(`ChaseCamera.ts`) |
 | `src/race/`, `src/ai/` | 순위와 랩, 상대 차 |
 | `src/audio/Sound.ts` | 엔진, 비, 타이어, 부스터 소리. 전부 코드로 만든다 |
@@ -61,7 +61,7 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
 
 `C` 또는 화면 위 버튼으로 차 뒤 → 멀리 → 보닛 → 운전석 순서로 바뀐다. 메뉴와 일시정지 화면에서도 고른다. `localStorage`의 `apex.view`에 남는다.
 
-운전석 시점에서는 차 바깥 모델을 숨기고 `cockpit`만 그린다. `cockpit`이 없는 예전 차는 앞유리 바로 앞에 카메라를 둔다(`CarMesh.ts`의 `DEFAULT_EYES`).
+운전석 시점에서는 차 바깥 모델을 숨기고 `cockpit`만 그린다.
 
 ## 새 차 넣기
 
@@ -71,10 +71,12 @@ node tools/drive.mjs --track neon-district --car noctis --quality low --seconds 
    ```sh
    blender -b --factory-startup -P tools/blender/build_car.py -- <이름> --preview artifacts/<이름>
    ```
-4. `CarMesh.ts`의 `MODEL_FILES`와 `CarStyle`에 이름을, `CarCatalog.ts`의 `CARS`에 차를, `main.ts`의 `drawCarThumb`에 옆모습을 더한다.
+4. `CarMesh.ts`의 `CAR_STYLES`에 이름을, `CarCatalog.ts`의 `CARS`에 차를, `CarThumb.ts`의 `SKETCHES`에 옆모습을 더한다. 차고, 상대 차, 미리 받기는 이 목록을 읽으므로 따로 고칠 것이 없다.
+   `paints`에는 `paint` 말고 고를 수 있는 색을 세 가지 이상 넣는다. 배기구가 한쪽에만 있으면 `singlePipe: true`.
    성능은 `spec: { speed, accel, grip, boost }`로 적는다. 각각 1~10, 합은 24. 차고와 상대 차가 이 값을 읽는다.
    계기판을 원하면 `cockpit`에 `glass` 면을 하나만 둔다(약 0.33 x 0.10). 그 자리에 속도와 회전수가 뜬다.
-5. `npm test`. 바퀴 반지름, 떨어지는 앞뒤 조각, 제동등, 운전석 시야를 검사한다.
+5. `node tools/balance.mjs`로 코스마다 순위를 본다. 한 대가 모든 코스에서 이기거나 지면 `spec`을 고친다. 수치를 주행에 옮기는 배율은 `CarSpecs.ts`에 있다.
+6. `npm test`. 바퀴 반지름, 떨어지는 앞뒤 조각, 제동등, 운전석 시야를 검사한다.
 
 재질은 이름으로 정한다: `paint accent carbon rubber metal chrome glass lamp light neon`. 색은 게임이 `CarCatalog.ts`의 도색으로 칠한다.
 

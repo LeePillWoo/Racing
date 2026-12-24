@@ -1,22 +1,21 @@
 // What driving feels like and what the garage remembers. No browser needed; run by `npm test`.
 import "./ts-loader.mjs";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 const THREE = await import("three");
 const { loadRapier, PhysicsWorld } = await import("../src/physics/PhysicsWorld.ts");
 const { Vehicle } = await import("../src/vehicle/Vehicle.ts");
-const { loadCarModels } = await import("../src/vehicle/CarMesh.ts");
+const { CAR_STYLES, loadCarModels, modelFile } = await import("../src/vehicle/CarMesh.ts");
 const { CARS, FEATURED_CAR } = await import("../src/vehicle/CarCatalog.ts");
 const { configFor, specFor } = await import("../src/vehicle/CarSpecs.ts");
 const { DEFAULT_VEHICLE_CONFIG } = await import("../src/vehicle/VehicleConfig.ts");
 const { ExhaustFlame } = await import("../src/vfx/ExhaustFlame.ts");
 const { Streaks } = await import("../src/vfx/Streaks.ts");
 const { ChaseCamera } = await import("../src/camera/ChaseCamera.ts");
-const { PAINTS, loadGarage, saveGarage, chosenCar } = await import("../src/core/Garage.ts");
+const { loadGarage, paintId, paintName, paintsOf, saveGarage, chosenCar } = await import("../src/core/Garage.ts");
 
-const root = new URL("../public/models/", import.meta.url);
-await loadCarModels(["cars.glb", ...readdirSync(new URL("cars/", root)).filter(name => name.endsWith(".glb")).map(name => "cars/" + name)].map(name => {
-  const file = readFileSync(new URL(name, root));
+await loadCarModels(CAR_STYLES.map(style => {
+  const file = readFileSync(new URL("../public/" + modelFile(style), import.meta.url));
   return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength);
 }));
 const rapier = await loadRapier();
@@ -63,14 +62,37 @@ check("each figure does what the garage says it does", () => {
   assert.ok(configFor(withSpec({ boost: 9 })).boostAcceleration > DEFAULT_VEHICLE_CONFIG.boostAcceleration);
 });
 
+check("the cars differ enough to feel, and none is slowest or quickest at everything", () => {
+  const table = CARS.map(car => {
+    const run = onFlat(car), toHundred = run.drive(30, { throttle: 1 }, () => run.vehicle.telemetry.speedKmh > 100);
+    run.drive(25, { throttle: 1 });
+    const top = run.vehicle.telemetry.speedKmh;
+    run.drive(2, { throttle: 1, boost: true });
+    run.physics.world.free();
+    return { id: car.id, toHundred: +toHundred.toFixed(2), top: Math.round(top), boosted: Math.round(run.vehicle.telemetry.speedKmh - top), grip: specFor(car).grip };
+  });
+  console.table(table);
+  const spread = key => { const all = table.map(row => row[key]); return Math.max(...all) - Math.min(...all); };
+  assert.ok(spread("toHundred") > 0.5 && spread("top") > 15, "a good launch and a high top speed must show on the dial");
+  for (const a of CARS) for (const b of CARS) {
+    const [one, two] = [a, b].map(car => ({ ...specFor(car), ...table.find(row => row.id === car.id) }));
+    if (one.speed > two.speed) assert.ok(one.top > two.top, `${a.id} must outrun ${b.id}, as the garage says`);
+    if (one.accel > two.accel) assert.ok(one.toHundred < two.toHundred, `${a.id} must outsprint ${b.id}, as the garage says`);
+  }
+  for (const pick of [Math.max, Math.min]) {
+    const ends = [["toHundred", -1], ["top", 1], ["boosted", 1], ["grip", 1]].map(([key, sign]) => table.filter(row => sign * row[key] === pick(...table.map(r => sign * r[key]))).map(row => row.id));
+    assert.ok(!table.some(row => ends.every(ids => ids.includes(row.id))), JSON.stringify(ends));
+  }
+});
+
 const store = new Map();
 globalThis.localStorage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
 check("the garage remembers a car and its colour, and forgets ones that no longer exist", () => {
   assert.equal(chosenCar(loadGarage()).id, FEATURED_CAR.id);
-  const car = CARS.find(entry => entry !== FEATURED_CAR), paint = PAINTS[2];
-  saveGarage({ car: car.id, paints: { [car.id]: paint.id } });
+  const car = CARS.find(entry => entry !== FEATURED_CAR), paint = car.paints[1];
+  saveGarage({ car: car.id, paints: { [car.id]: paintId(paint) } });
   assert.equal(chosenCar(loadGarage()).id, car.id);
-  assert.deepEqual(chosenCar(loadGarage()).paint, paint.paint);
+  assert.deepEqual(chosenCar(loadGarage()).paint, paint);
   saveGarage({ car: "no-such-car", paints: { "no-such-car": "red", [car.id]: "no-such-paint" } });
   assert.equal(chosenCar(loadGarage()).id, FEATURED_CAR.id);
   assert.deepEqual(loadGarage().paints, {});
@@ -80,10 +102,15 @@ check("the garage remembers a car and its colour, and forgets ones that no longe
   }
 });
 
+check("the colours of a car have names that tell them apart", () => {
+  for (const car of CARS) { const names = paintsOf(car).map(paintName); assert.equal(new Set(names).size, names.length, car.id + ": " + names); }
+});
+
 check("the boost lights with a flare, burns steadily and dies away, from one pipe or two", () => {
-  for (const [x, layers] of [[0, 3], [0.2, 5]]) {
-    const flame = new ExhaustFlame(new THREE.Vector3(x, -0.5, -2)), plume = flame.root.children[0];
+  for (const [x, single, layers] of [[0, false, 3], [0.2, false, 5], [-0.7, true, 3]]) {
+    const flame = new ExhaustFlame(new THREE.Vector3(x, -0.5, -2), single), plume = flame.root.children[0];
     assert.equal(plume.children.length, layers);
+    assert.equal(flame.root.position.x, single ? x : 0, "a lone pipe burns where it is, and its light with it");
     assert.equal(plume.visible, false);
     flame.update(1 / 60, true); const flare = flame.heat;
     for (let i = 0; i < 90; i++) flame.update(1 / 60, true);

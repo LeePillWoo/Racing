@@ -8,10 +8,11 @@ import { buildGroundCollider } from "../track/TrackColliders";
 import { Vehicle } from "../vehicle/Vehicle";
 import { InputManager } from "./InputManager";
 import { DEFAULT_VEHICLE_CONFIG } from "../vehicle/VehicleConfig";
-import { CARS, CarModel, DEFAULT_CAR, FEATURED_CAR } from "../vehicle/CarCatalog";
-import { configFor } from "../vehicle/CarSpecs";
+import { CARS, CarModel, DEFAULT_CAR } from "../vehicle/CarCatalog";
+import { configFor, lineFor } from "../vehicle/CarSpecs";
 import { Sound, Volume } from "../audio/Sound";
-import { carModelsReady } from "../ui/GarageStage";
+import { carModelsReady } from "../vehicle/CarModels";
+import { paintsOf } from "./Garage";
 import { ChaseCamera } from "../camera/ChaseCamera";
 import { ViewId, loadView, nextView, saveView } from "../camera/Views";
 import { buildNeonCity } from "../city/NeonCity";
@@ -32,8 +33,19 @@ import { createSoftDotTexture } from "../utils/Textures";
 const AI_NAMES = ["FALCON", "VIPER", "SCORPION", "MIRAGE", "COMET", "NOVA", "ATLAS", "BLAZE", "ORION", "VERTEX", "PULSE"];
 const AI_COLORS = ["#e34259", "#00a893", "#fdac35", "#8b35dd", "#b0d52c", "#32bfe5", "#ff6b40", "#d63eb0", "#22ac63", "#792bd9", "#a5d829"];
 const PLAYER_COLOR = "#145acb";
-/** Light-line colours dealt round the rivals in the city, where they all drive the new shell. */
-const RIVAL_LIGHTS = ["#ff2d95", "#19e3ff", "#ffb020", "#8b5cff", "#2bffb4", "#ff4b3e", "#e5f34b"];
+
+/**
+ * Every other car in the catalogue, shuffled so the front row differs from race to race. A grid
+ * longer than the catalogue goes round again in each car's next colour.
+ */
+function dealRivals(count: number, playerCar: string): CarModel[] {
+  const cars = CARS.filter(car => car.id !== playerCar);
+  for (let i = cars.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cars[i], cars[j]] = [cars[j], cars[i]]; }
+  return Array.from({ length: count }, (_, i) => {
+    const car = cars[i % cars.length], paints = paintsOf(car);
+    return { ...car, paint: paints[Math.floor(i / cars.length) % paints.length] };
+  });
+}
 
 const DROPLET = new THREE.Color(0.34, 0.42, 0.56);
 
@@ -145,9 +157,9 @@ export class Game {
     if (this.city) this.tireSmoke.setTint("#5d6484");
     this.postFX.setGrade(this.track.theme.grade);
     onProgress(0.65, `${this.track.grid ?? 12}대의 차량 준비 중`);
-    await carModelsReady();
-    const OPPONENT_SHELLS = CARS.filter(model => model.id !== this.car.id);
     const field = this.track.grid ?? 12;
+    const rivals = dealRivals(field - 1, this.car.id);
+    await carModelsReady([this.car, ...rivals].map(car => car.style));
     const grid = this.buildStartGrid(field);
     const playerSlot = grid[field - 1];
     this.playerVehicle = new Vehicle(rapier, this.physics.world, this.scene, playerSlot.position, playerSlot.yawRad,
@@ -156,15 +168,11 @@ export class Game {
     this.playerRacer = this.raceManager.addRacer("player", "YOU", true, this.playerVehicle, PLAYER_COLOR);
     for (let i = 0; i < field - 1; i++) {
       const slot = grid[i], color = AI_COLORS[i];
-      // Deal the shells round-robin, skipping the one the player took, so the grid is a mixed
-      // field rather than twelve copies of the same car in different colours.
-      // The city has only the new shell so far, told apart by paint and light lines.
-      const shell = this.city ? { ...FEATURED_CAR, paint: { body: color, accent: RIVAL_LIGHTS[i % RIVAL_LIGHTS.length] } }
-        : OPPONENT_SHELLS[i % OPPONENT_SHELLS.length];
+      const shell = rivals[i];
       const vehicle = new Vehicle(rapier, this.physics.world, this.scene, slot.position, slot.yawRad,
-        color, configFor(shell), shell, !this.quality.detailedRivals);
+        shell.paint.body, configFor(shell), shell, !this.quality.detailedRivals);
       const racer = this.raceManager.addRacer("ai-" + i, AI_NAMES[i], false, vehicle, color);
-      const controller = new AIController(this.path, this.racingLine, racer, randomAIPersonality(i + 1),
+      const controller = new AIController(this.path, lineFor(this.racingLine, vehicle.config), racer, randomAIPersonality(i + 1),
         this.raceManager.racers, r => this.raceManager.resetRacerToTrack(r));
       this.aiEntries.push({ vehicle, racer, controller });
     }

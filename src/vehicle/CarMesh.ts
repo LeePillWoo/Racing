@@ -2,22 +2,12 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { VehicleConfig } from "./VehicleConfig";
 
-/** Which shell goes over the shared chassis. Every style drives identically; only the shape changes. */
-export type CarStyle = "formula" | "gt" | "hyper" | "muscle" | "noctis";
+/** The shells that go over the shared chassis, one model file each. */
+export const CAR_STYLES = ["nalgae", "thorne", "kkoma", "naru", "cassian", "harbor", "dolmen", "facet", "noctis"] as const;
+export type CarStyle = typeof CAR_STYLES[number];
 
-/**
- * The model files, relative to the site root. cars.glb holds the four older shells; every newer
- * car is a file of its own, built by tools/blender/build_car.py.
- */
-const MODEL_FILES = ["models/cars.glb", "models/cars/noctis.glb"];
-
-/** Eye points for shells whose model file does not carry its own, measured off each shell. */
-const DEFAULT_EYES: Record<string, { driver: number[]; bonnet: number[] }> = {
-  formula: { driver: [0, 0.55, -0.1], bonnet: [0, 0.35, 0.9] },
-  gt: { driver: [0, 0.72, 0.98], bonnet: [0, 0.42, 1.35] },
-  hyper: { driver: [0, 0.5, 0.75], bonnet: [0, 0.35, 1.35] },
-  muscle: { driver: [0, 0.62, 0.75], bonnet: [0, 0.42, 1.35] },
-};
+/** A shell's model file, relative to the site root. Built by tools/blender/build_car.py. */
+export const modelFile = (style: CarStyle): string => `models/cars/${style}.glb`;
 
 export interface CarPaint {
   body: THREE.ColorRepresentation;
@@ -87,7 +77,7 @@ interface Surface {
   kind: string;
 }
 
-/** A shell as it comes out of `public/models/cars.glb`, already fitted to the chassis. */
+/** A shell as it comes out of its model file, already fitted to the chassis. */
 interface ShellModel {
   body: Surface[];
   front: Surface[];
@@ -110,10 +100,10 @@ let models: Map<string, ShellModel> | undefined;
  * textures — every surface is painted here, by kind — so the same file parses under Node for the
  * regression tests, which hand it over as a buffer. Sources and licences are in CREDITS.md.
  */
-export async function loadCarModels(sources: (string | ArrayBuffer)[] = MODEL_FILES.map(file => import.meta.env.BASE_URL + file)): Promise<void> {
+export async function loadCarModels(sources: (string | ArrayBuffer)[] = CAR_STYLES.map(style => import.meta.env.BASE_URL + modelFile(style))): Promise<void> {
   const loader = new GLTFLoader();
   const files = await Promise.all(sources.map(source => typeof source === "string" ? loader.loadAsync(source) : loader.parseAsync(source, "")));
-  models = new Map();
+  models ??= new Map();
   for (const shell of files.flatMap(gltf => gltf.scene.children)) {
     const part = (name: string): Surface[] => {
       const surfaces: Surface[] = [];
@@ -127,8 +117,7 @@ export async function loadCarModels(sources: (string | ArrayBuffer)[] = MODEL_FI
       body: part("body"), front: part("front"), rear: part("rear"), wheel: part("wheel"),
       track: shell.userData.track, exhaust: shell.userData.exhaust,
       cockpit: part("cockpit"), steering: part("steering"), steeringMount: shell.userData.steering,
-      eyes: shell.userData.driver ? { driver: shell.userData.driver, bonnet: shell.userData.bonnet }
-        : DEFAULT_EYES[shell.name] ?? DEFAULT_EYES.gt,
+      eyes: { driver: shell.userData.driver, bonnet: shell.userData.bonnet },
     });
   }
 }
@@ -169,7 +158,7 @@ function buildPalette(paint: CarPaint): Palette {
  * Z-forward racer; the wheels sit where the physics chassis has them whatever the shell. `light`
  * asks for the model's cheaper version, if it has one, for cars that are mostly seen from afar.
  */
-export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarStyle = "formula", light = false): CarMeshSet {
+export function buildCarMesh(config: VehicleConfig, paint: CarPaint, style: CarStyle = "nalgae", light = false): CarMeshSet {
   const model = (light ? models?.get(style + "_lod") : undefined) ?? models?.get(style);
   if (!model) throw new Error(`No "${style}" shell: loadCarModels() has to finish before a car is built`);
   const palette = buildPalette(paint), mat = palette;

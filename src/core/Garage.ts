@@ -1,19 +1,20 @@
+import * as THREE from "three";
 import type { CarPaint } from "../vehicle/CarMesh";
 import { CARS, CarModel, FEATURED_CAR } from "../vehicle/CarCatalog";
 
-/** A colour to have the car sprayed in. "own" is whatever the catalogue gave it. */
-export interface Paint { id: string; label: string; paint?: CarPaint }
+/** The colours a car is sold in, its usual one first. */
+export function paintsOf(car: CarModel): CarPaint[] { return [car.paint, ...car.paints ?? []]; }
+/** Colours are remembered by their own value, so reordering the catalogue cannot swap them. */
+export function paintId(paint: CarPaint): string { return "#" + new THREE.Color(paint.body).getHexString(); }
 
-export const PAINTS: Paint[] = [
-  { id: "own", label: "출고 색" },
-  { id: "ink", label: "먹색", paint: { body: "#161a22", accent: "#ff3b52" } },
-  { id: "pearl", label: "진주색", paint: { body: "#d9dee6", accent: "#2f7bff" } },
-  { id: "red", label: "빨강", paint: { body: "#b3122a", accent: "#ffd9a0" } },
-  { id: "amber", label: "주황", paint: { body: "#e0701a", accent: "#fff0d0" } },
-  { id: "leaf", label: "초록", paint: { body: "#0f7a4d", accent: "#d8ff5c" } },
-  { id: "teal", label: "청록", paint: { body: "#0b8fa8", accent: "#ff5fb0" } },
-  { id: "navy", label: "남색", paint: { body: "#17329a", accent: "#4fe0ff" } },
-];
+/** A plain word for a body colour, for labels. */
+export function paintName(paint: CarPaint): string {
+  const { h, s, l } = new THREE.Color(paint.body).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace), hue = h * 360;
+  if (l < 0.13) return "검정";
+  if (s < 0.2 || l > 0.88) return l > 0.85 ? "흰색" : l > 0.4 ? "은색" : "짙은 회색";
+  const [, name] = ([[12, "빨강"], [38, "주황"], [62, "노랑"], [95, "올리브"], [165, "초록"], [200, "청록"], [255, "파랑"], [320, "보라"], [361, "빨강"]] as const).find(([limit]) => hue < limit)!;
+  return l < 0.3 ? "짙은 " + name : l > 0.65 ? "밝은 " + name : name;
+}
 
 /** The car last chosen, and the colour each car was last left in. */
 export interface GarageChoice { car: string; paints: Record<string, string> }
@@ -23,21 +24,18 @@ const KEY = "apex.garage";
 export function loadGarage(): GarageChoice {
   let saved: Partial<GarageChoice> = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {}; } catch { /* Blocked or garbled: start afresh. */ }
-  const paints = Object.fromEntries(Object.entries(saved.paints ?? {}).filter(([car, paint]) =>
-    CARS.some(entry => entry.id === car) && PAINTS.some(entry => entry.id === paint)));
-  return { car: CARS.some(entry => entry.id === saved.car) ? saved.car! : FEATURED_CAR.id, paints };
+  const paints = Object.fromEntries(Object.entries(saved.paints ?? {}).filter(([id, paint]) =>
+    CARS.some(car => car.id === id && paintsOf(car).some(entry => paintId(entry) === paint))));
+  return { car: CARS.some(car => car.id === saved.car) ? saved.car! : FEATURED_CAR.id, paints };
 }
 export function saveGarage(choice: GarageChoice): void {
   try { localStorage.setItem(KEY, JSON.stringify(choice)); } catch { /* Not remembered, still applied. */ }
 }
 
-export function paintOf(choice: GarageChoice, car: CarModel): Paint {
-  return PAINTS.find(entry => entry.id === choice.paints[car.id]) ?? PAINTS[0];
-}
 /** The catalogue entry as the player has it, colour and all. */
 export function painted(choice: GarageChoice, car: CarModel): CarModel {
-  return { ...car, paint: paintOf(choice, car).paint ?? car.paint };
+  return { ...car, paint: paintsOf(car).find(entry => paintId(entry) === choice.paints[car.id]) ?? car.paint };
 }
 export function chosenCar(choice: GarageChoice): CarModel {
-  return painted(choice, CARS.find(entry => entry.id === choice.car) ?? FEATURED_CAR);
+  return painted(choice, CARS.find(car => car.id === choice.car) ?? FEATURED_CAR);
 }
