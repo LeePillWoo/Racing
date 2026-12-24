@@ -30,8 +30,10 @@ sys.path[:0] = [str(HERE), str(HERE / "cars")]
 import carkit  # noqa: E402
 
 # The cars are drawn with their springs unloaded, axles at -0.56. In the game the weight of the car presses
-# the wheels up to -0.424, so everything else goes into the GLB that much higher and lands where it was drawn.
-SAG = 0.136
+# the wheels up to -0.473, so everything else goes into the GLB that much higher and lands where it was drawn.
+# That is where the wheels stay once a car has stood for a few seconds; a landing or a hard knock can press
+# them up to -0.400 for a moment, and the arches leave room for it.
+SAG = 0.087
 
 args = sys.argv[sys.argv.index("--") + 1:]
 name = args[0]
