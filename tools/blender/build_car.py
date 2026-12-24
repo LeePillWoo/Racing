@@ -22,12 +22,16 @@ from pathlib import Path
 
 import bpy
 import zstandard
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path[:0] = [str(HERE), str(HERE / "cars")]
 import carkit  # noqa: E402
+
+# The cars are drawn with their springs unloaded, axles at -0.56. In the game the weight of the car presses
+# the wheels up to -0.424, so everything else goes into the GLB that much higher and lands where it was drawn.
+SAG = 0.136
 
 args = sys.argv[sys.argv.index("--") + 1:]
 name = args[0]
@@ -42,13 +46,27 @@ def make(node, density, suffix):
     return carkit.assemble(node, parts, extras)
 
 
+def ride(root, by):
+    """Moves all of a car but its wheels (and the steering wheel, which hangs on an extra) up or down."""
+    for part in root.children:
+        if part.name.split("_")[0] not in ("wheel", "steering"):
+            part.data.transform(Matrix.Translation((0, 0, by)))
+    for key in ("exhaust", "driver", "bonnet", "steering"):
+        x, h, *rest = root[key]
+        root[key] = [x, h + by, *rest]
+
+
 draft = "--draft" in args
 lod = None if draft else make(name + "_lod", 0.5, "_lod")
 full = make(name, 1.0, "")
 out = ROOT / "public" / "models" / "cars" / f"{name}.glb"
 if not draft:
+    for root in (lod, full):
+        ride(root, SAG)
     bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_extras=True, export_yup=True, export_apply=True,
                               export_texcoords=False, export_materials="EXPORT", export_animations=False)
+    for root in (lod, full):
+        ride(root, -SAG)
     print("wrote", out, out.stat().st_size // 1024, "KB")
 
 # For whoever opens the .blend: the light model out of the way, and all four wheels on the car.

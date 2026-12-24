@@ -181,6 +181,15 @@ class Part:
             self.patch(surface, [(a[0] - su, a[1] - sv), (b[0] - su, b[1] - sv), (b[0] + su, b[1] + sv), (a[0] + su, a[1] + sv)],
                        kind, 0.0025, max(2, int(steps * min(1, length))), 1)
 
+    def clear_wheels(self, radius, inner=0.60):
+        """Moves whatever reaches into a wheel arch, a splitter's tips say, along the car until its lip hides it."""
+        for i, (x, y, h) in enumerate(self.verts):
+            for axle in (AXLE_FRONT, AXLE_REAR):
+                if abs(x) > inner and math.hypot(h - AXLE_H, -y - axle) < radius - 0.006:
+                    out = math.sqrt((radius + 0.015) ** 2 - (h - AXLE_H) ** 2)
+                    self.verts[i] = (x, -(axle + math.copysign(out, -y - axle)), h)
+        return self
+
     def build(self, smooth_deg=32, cutters=None):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.verts, [], self.faces)
@@ -262,16 +271,26 @@ class Shell:
     `bow` sweeps the corners of the nose and tail back; `soft` rounds the bumper edges over.
     `sharp` folds the cross-section along its measured points; `knots` are f positions that must get
     a cross-section of their own, so a crease across the car lands exactly there.
+    `face` is the x of the tyres' outer side: the flank is filled out to it round both axles, so that
+    the tyres stand inside their arches all the way round and not only under the widest point.
     """
     CREST = 0.6  # v of the fender crease; below it is flank, above it is bonnet and deck
 
-    def __init__(self, front, rear, m, bow=(0.34, 0.16), soft=0.13, density=1.0, sharp=0.0, knots=(), stations=64):
+    def __init__(self, front, rear, m, bow=(0.34, 0.16), soft=0.13, density=1.0, sharp=0.0, knots=(), stations=64, face=None):
+        self.face = face
         self.front, self.rear, self.m, self.bow, self.soft, self.density = front, rear, m, bow, soft, density
         self.sharp, self.knots, self.count = sharp, knots, stations
 
     @functools.lru_cache(maxsize=None)
     def measures(self, f):
-        return {k: c(f) for k, c in self.m.items()}
+        m = {k: c(f) for k, c in self.m.items()}
+        if self.face:
+            # Full width across the arch, blended back into the drawn shape towards the doors and bumpers.
+            t = min(1, max(0, (0.95 - min(abs(f - AXLE_FRONT), abs(f - AXLE_REAR))) / 0.40))
+            t = t * t * (3 - 2 * t)
+            for key, low, high in (("sill_x", -0.035, 0.02), ("waist_x", -0.005, 0.03), ("wide_x", 0.015, 0.055), ("crest_x", -0.09, 0.0)):
+                m[key] = lerp(m[key], min(max(m[key], self.face + low), self.face + high), t)
+        return m
 
     def section(self, f, v):
         m = self.measures(f)
@@ -445,12 +464,16 @@ class Canopy:
             part.grid([[(side * p[0], p[1], p[2]) for p in (self(f, j / k) for j in range(k + 1))] for f in fs], kind)
 
 
-def wheel_well(f, radius, inner_x, outer_x=1.6, segments=40, turn=0.0):
-    """Cutters for the pair of arches on one axle. Few `segments`, turned by `turn`, cut a faceted arch."""
+def wheel_well(f, radius, inner_x, outer_x=1.6, segments=40, turn=0.0, square=1.0):
+    """
+    Cutters for the pair of arches on one axle. Few `segments`, turned by `turn`, cut a faceted arch;
+    `square` below 1 pulls the round one towards a square.
+    """
+    q = lambda c: math.copysign(abs(c) ** square, c)
     cutters = []
     for side in (1, -1):
         part = Part("well")
-        rings = [[(side * x, AXLE_H + radius * math.cos(a), f + radius * math.sin(a))
+        rings = [[(side * x, AXLE_H + radius * q(math.cos(a)), f + radius * q(math.sin(a)))
                   for a in (turn + 2 * math.pi * k / segments for k in range(segments))] for x in (inner_x, outer_x)]
         part.grid(rings, "carbon", wrap=True)
         for ring in rings:
@@ -460,18 +483,22 @@ def wheel_well(f, radius, inner_x, outer_x=1.6, segments=40, turn=0.0):
 
 
 def arch_lip(part, shell, f, radius, kind="carbon", width=0.055, proud=0.022, steps=26):
-    """A flared lip that follows the body's side round a wheel arch, down to the sill on both sides."""
+    """
+    A flared lip that follows the body's side round a wheel arch, down to the sill on both sides.
+    Where the body falls short of the tyre's face, the lip reaches out to cover it.
+    """
     for side in (1, -1):
         rows = []
         for i in range(steps + 1):
             a = math.radians(lerp(-118, 118, i / steps))
             row = []
-            for r, out in ((radius - 0.004, -0.05), (radius - 0.004, proud), (radius + width * 0.4, proud), (radius + width, -0.004)):
+            for r, out in ((radius - 0.004, -0.11), (radius - 0.004, proud), (radius + width * 0.4, proud), (radius + width, -0.004)):
                 h, at = AXLE_H + r * math.cos(a), f + r * math.sin(a)
                 # Never below the sill, where there is no body left to sit on.
                 h = max(h, shell.m["sill_h"](at) + 0.02)
                 # Above the crease the side turns into bonnet; stay on the flank.
-                row.append((side * (shell.flank_at(at, min(h, shell.m["crest_h"](at) - 0.035)) + out), h, at))
+                x = shell.flank_at(at, min(h, shell.m["crest_h"](at) - 0.035)) + out
+                row.append((side * (max(x, shell.face + 0.012) if out == proud and shell.face else x), h, at))
             rows.append(row)
         part.grid(rows, kind)
 
@@ -672,8 +699,10 @@ def windows(part, canopy, n, screen, rear, sides, pillar=0.56, header=0.53, back
         part.patch(canopy, corners, "glass", 0.006, n(8), rows or n(4))
 
 
-def finish(d, n, body, trim, wells, front, rear, hub, inside=None, wheel_style="flat", trim_kind="accent", smooth=32):
+def finish(d, n, body, trim, wells, front, rear, hub, inside=None, wheel_style="flat", trim_kind="accent", smooth=32, arch=0.525):
     """Cuts the arches and puts the parts in the order build_car.py wants. `inside` returns the unbuilt cockpit."""
+    for part in (trim, front, rear):
+        part.clear_wheels(arch)
     parts = [join("body", [body.build(smooth, cutters=wells), trim.build(smooth)]), front.build(), rear.build(), hub.build()]
     if d >= 1 and inside:
         parts += [inside().build(), steering_wheel(wheel_style, trim_kind)]

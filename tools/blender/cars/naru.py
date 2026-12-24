@@ -3,7 +3,7 @@ from carkit import (AXLE_FRONT, AXLE_REAR, Canopy, Part, Shell, arch_lip, cabin,
                     splitter, wheel, wheel_well, windows)
 
 COLOURS = ("#e9edf2", "#d6263c")
-TRACK, ARCH = 0.955, 0.525
+TRACK, WIDTH, ARCH = 0.930, 0.300, 0.525
 EYE = [0.36, 0.285, -0.10]
 MIRROR = dict(x=0.89, h=0.135, f=0.60, size=(0.19, 0.115, 0.12), square=0.1)
 
@@ -32,7 +32,7 @@ def build(d):
         "inner_x": curve([(-2.50, 0.55), (0.5, 0.58), (2.52, 0.48)]),
         "inner_h": curve([(-2.50, 0.105), (-1.6, 0.115), (0, 0.03), (0.9, 0.050), (1.5, 0.020), (2.0, -0.060), (2.3, -0.150), (2.52, -0.245)]),
         "spine_h": curve([(-2.50, 0.110), (-1.6, 0.125), (0, 0.05), (0.9, 0.070), (1.5, 0.035), (2.0, -0.050), (2.3, -0.140), (2.52, -0.235)]),
-    }, bow=(0.20, 0.13), soft=0.12, density=d)
+    }, bow=(0.20, 0.13), soft=0.12, density=d, face=TRACK + WIDTH / 2)
     canopy = Canopy(1.02, -1.84, {
         "base_x": curve([(-1.84, 0.62), (-1.2, 0.76), (-0.5, 0.84), (0.3, 0.84), (1.02, 0.72)]),
         "base_h": curve([(-1.84, 0.09), (-0.8, 0.03), (0.3, -0.03), (1.02, 0.00)]),
@@ -82,7 +82,7 @@ def build(d):
     foil(rear, [(0, 0.432, -2.425, 0.022, 0.012, 0), (0.30, 0.430, -2.425, 0.022, 0.012, 0)], "lamp")
 
     hub = Part("wheel")
-    wheel(hub, 0.315, spokes=6, rim=0.330, neon=False, density=d, style="star")
+    wheel(hub, WIDTH, spokes=6, rim=0.330, neon=False, density=d, style="star")
     inside = lambda: cabin(shell, canopy, n, EYE, (0.97, 0.02), (0.045, 0.98), "twin", mirrors=MIRROR, extra=lambda part: popups(part, shell))
-    return finish(d, n, body, trim, wheel_well(AXLE_FRONT, ARCH, 0.70) + wheel_well(AXLE_REAR, ARCH, 0.66), front, rear, hub, inside, "round"), {
+    return finish(d, n, body, trim, wheel_well(AXLE_FRONT, ARCH, 0.62) + wheel_well(AXLE_REAR, ARCH, 0.62), front, rear, hub, inside, "round", arch=ARCH), {
         "track": TRACK, "exhaust": [0.52, -0.62, -2.62], "driver": EYE, "bonnet": [0, 0.37, 0.86], "steering": seat(EYE)}

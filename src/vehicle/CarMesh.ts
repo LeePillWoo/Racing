@@ -9,6 +9,12 @@ export type CarStyle = typeof CAR_STYLES[number];
 /** A shell's model file, relative to the site root. Built by tools/blender/build_car.py. */
 export const modelFile = (style: CarStyle): string => `models/cars/${style}.glb`;
 
+/**
+ * How much of the physics' steering angle the front wheels show. Full lock is 33 degrees there, which swings
+ * the tyres far out of their arches; drawn at 20 they stay with the bodywork. Handling is not affected.
+ */
+export const VISIBLE_STEER = 0.6;
+
 export interface CarPaint {
   body: THREE.ColorRepresentation;
   accent: THREE.ColorRepresentation;

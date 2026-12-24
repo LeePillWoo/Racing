@@ -3,7 +3,7 @@ import math
 from carkit import (AXLE_FRONT, AXLE_H, AXLE_REAR, Canopy, Part, Shell, cabin, finish, lerp, line, seat, skirts, splitter, wheel, wheel_well, windows)
 
 COLOURS = ("#aeb9c4", "#35f2b4")
-TRACK, ARCH = 0.975, 0.580
+TRACK, WIDTH, ARCH = 0.935, 0.310, 0.580
 EYE = [0.25, 0.300, 0.16]
 
 
@@ -23,11 +23,12 @@ def arch(part, shell, f, n):
             a, b = (math.radians(-112.5 + 45 * (k + i)) for i in (0, 1))
             for t in ((0, 0.25, 0.5, 0.75) if k < 4 else (0, 0.25, 0.5, 0.75, 1)):
                 row = []
-                for r, out in ((ARCH - 0.004, -0.05), (ARCH - 0.004, 0.030), (ARCH + 0.030, 0.030), (ARCH + 0.062, -0.004)):
+                for r, out in ((ARCH - 0.004, -0.11), (ARCH - 0.004, 0.030), (ARCH + 0.030, 0.030), (ARCH + 0.062, -0.004)):
                     h = AXLE_H + r * lerp(math.cos(a), math.cos(b), t)
                     at = f + r * lerp(math.sin(a), math.sin(b), t)
                     h = max(h, shell.m["sill_h"](at) + 0.02)
-                    row.append((side * (shell.flank_at(at, min(h, shell.m["crest_h"](at) - 0.035)) + out), h, at))
+                    x = shell.flank_at(at, min(h, shell.m["crest_h"](at) - 0.035)) + out
+                    row.append((side * (max(x, TRACK + WIDTH / 2 + 0.012) if out > 0 else x), h, at))
                 rows.append(row)
         part.grid(rows, "carbon")
 
@@ -36,13 +37,13 @@ def build(d):
     n = lambda k: max(2, round(k * d))
     knots = (1.60, 0.20, -0.60, -1.45)
     shell = Shell(2.40, -2.38, {
-        "sill_x": line([(-2.38, 0.84), (-1.45, 1.02), (0.20, 0.96), (1.60, 1.00), (2.40, 0.80)]),
+        "sill_x": line([(-2.38, 0.95), (-1.45, 1.04), (0.20, 0.98), (1.60, 1.04), (2.40, 0.92)]),
         "sill_h": line([(-2.38, -0.60), (-1.45, -0.84), (1.60, -0.84), (2.40, -0.80)]),
-        "waist_x": line([(-2.38, 0.94), (-1.45, 1.08), (0.20, 0.97), (1.60, 1.06), (2.40, 0.88)]),
+        "waist_x": line([(-2.38, 1.02), (-1.45, 1.09), (0.20, 1.01), (1.60, 1.09), (2.40, 0.98)]),
         "waist_h": line([(-2.38, -0.40), (-1.45, -0.62), (-0.60, -0.66), (0.20, -0.60), (1.60, -0.60), (2.40, -0.62)]),
-        "wide_x": line([(-2.38, 1.00), (-1.45, 1.165), (-0.60, 1.06), (0.20, 1.035), (1.60, 1.13), (2.40, 0.90)]),
+        "wide_x": line([(-2.38, 1.06), (-1.45, 1.145), (-0.60, 1.07), (0.20, 1.05), (1.60, 1.12), (2.40, 0.99)]),
         "wide_h": line([(-2.38, -0.08), (-1.45, -0.02), (-0.60, -0.36), (0.20, -0.30), (1.60, -0.14), (2.40, -0.40)]),
-        "crest_x": line([(-2.38, 0.90), (-1.45, 1.00), (-0.60, 0.94), (0.20, 0.93), (1.60, 0.97), (2.40, 0.78)]),
+        "crest_x": line([(-2.38, 0.90), (-1.45, 1.00), (-0.60, 0.94), (0.20, 0.93), (1.60, 1.01), (2.40, 0.86)]),
         "crest_h": line([(-2.38, 0.155), (-1.45, 0.180), (-0.60, 0.080), (0.20, 0.050), (1.60, 0.075), (2.40, -0.220)]),
         "inner_x": line([(-2.38, 0.52), (2.40, 0.42)]),
         "inner_h": line([(-2.38, 0.175), (-1.45, 0.190), (0.20, 0.070), (1.60, 0.100), (2.40, -0.185)]),
@@ -105,8 +106,8 @@ def build(d):
         rear.poly(blade[-1][::-1], "neon")
 
     hub = Part("wheel")
-    wheel(hub, 0.325, spokes=7, rim=0.350, neon=True, density=d, style="aero")
-    wells = wheel_well(AXLE_FRONT, ARCH, 0.72, segments=8, turn=math.pi / 8) + wheel_well(AXLE_REAR, ARCH, 0.66, segments=8, turn=math.pi / 8)
+    wheel(hub, WIDTH, spokes=7, rim=0.350, neon=True, density=d, style="aero")
+    wells = wheel_well(AXLE_FRONT, ARCH, 0.62, segments=8, turn=math.pi / 8) + wheel_well(AXLE_REAR, ARCH, 0.62, segments=8, turn=math.pi / 8)
     inside = lambda: cabin(shell, canopy, n, EYE, (1.62, 0.34), (0.070, 1.56), "wall", extra=lambda part: eyes(part, canopy))
-    return finish(d, n, body, trim, wells, front, rear, hub, inside, "yoke", smooth=9), {
+    return finish(d, n, body, trim, wells, front, rear, hub, inside, "yoke", smooth=9, arch=ARCH * math.cos(math.pi / 8)), {
         "track": TRACK, "exhaust": [0, -0.47, -2.42], "driver": EYE, "bonnet": [0, 0.36, 1.10], "steering": seat(EYE)}
